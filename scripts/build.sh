@@ -46,6 +46,8 @@ common "$app"
 if command -v makensis >/dev/null; then
   makensis -V2 -DVERSION="$NUM" -DSRC="$PWD/$app" -DOUT="$PWD/dist/Stockroom-$VERSION-windows-setup.exe" desktop/installer.nsi
   echo "  dist/Stockroom-$VERSION-windows-setup.exe"
+  # Same file under a fixed name, so .../releases/latest/download/Stockroom-windows-setup.exe always works.
+  cp "dist/Stockroom-$VERSION-windows-setup.exe" dist/Stockroom-windows-setup.exe
 else
   echo "  (makensis not found: skipping the Windows installer)"
 fi
