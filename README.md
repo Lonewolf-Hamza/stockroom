@@ -4,8 +4,18 @@ Inventory software for any business: shops, warehouses, workshops, clinics, offi
 It replaces the Excel sheets people use to track stock today.
 
 One small program runs on **Mac, Windows and Linux**. Start it on one computer and everyone
-on the same network uses it from their browser, on a computer, tablet or phone. It can also run on a server
-(Docker) so people can reach it from anywhere.
+on the same network uses it from their browser, on a computer, tablet or phone. Nothing else needs
+to be installed. On a server it runs as a Windows service or a Linux systemd service, keeping its data
+in its built-in database or in MySQL / MariaDB.
+
+## Guides
+
+| Guide | For |
+|---|---|
+| [How it works](docs/HOW-IT-WORKS.md) | What Stockroom is made of: projects, people and permissions, equipment and stock, where data is kept. |
+| [Installing](docs/INSTALL.md) | What you need, first start, letting others connect, every setting, updating. |
+| [Your own server](docs/SERVER.md) | Windows service, Linux service, HTTPS, scheduled backups, troubleshooting. |
+| [Database](docs/DATABASE.md) | Built-in database or MySQL / MariaDB: setting up, moving data, backups. |
 
 ## What it does
 
@@ -46,12 +56,11 @@ The builds aren't code-signed yet, so Windows and macOS warn the first time. `ST
 
 ## Run on a server
 
-```sh
-docker compose up -d
-docker compose logs stockroom   # shows the one-time setup link for the Admin account
-```
+- **Windows:** unzip to `C:\Stockroom` and double-click `install-service.bat`.
+- **Linux:** unzip and run `sudo ./install.sh`.
+- **Docker:** `docker compose up -d`, then `docker compose logs stockroom` for the setup link.
 
-Data is kept in `./stockroom-data`. Put it behind HTTPS (e.g. Caddy or nginx) when it's reachable from the internet.
+Each starts Stockroom with the server and restarts it if it stops. See [docs/SERVER.md](docs/SERVER.md).
 
 ## For developers
 
@@ -59,6 +68,7 @@ Go 1.27, no other tools needed. The web app is plain JavaScript modules built in
 
 ```sh
 go test ./...                 # tests: permissions, approvals, stock rules, import
+STOCKROOM_TEST_MYSQL=mysql://root:pw@127.0.0.1:3306/ go test ./internal/app/   # same tests on MySQL/MariaDB
 go run . --data ./devdata     # run locally
 scripts/build.sh v0.1.0       # build all platforms into dist/
 ```
@@ -66,8 +76,12 @@ scripts/build.sh v0.1.0       # build all platforms into dist/
 Pushing a tag like `v0.1.0` makes GitHub Actions build every platform and publish a Release.
 
 ```
-main.go                    start-up: data folder, port, opens the browser
+main.go                    start-up: settings, database, HTTPS, backup/copy commands
+service_windows.go         running as a Windows service
+deploy/                    Linux systemd unit and installer, Windows service scripts
 internal/app/db.go         SQLite schema and migrations
+internal/app/store.go      MySQL/MariaDB: connection, schema, SQL translation
+internal/app/copy.go       backups and copying between databases
 internal/app/perms.go      permissions, levels and presets
 internal/app/auth.go       sign-in, sessions, Admin setup, accounts
 internal/app/projects.go   projects, logos, project teams, the activity log

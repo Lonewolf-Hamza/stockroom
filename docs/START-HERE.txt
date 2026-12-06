@@ -35,13 +35,25 @@ STOCKROOM: inventory for any business
    a category (Laptops, Switches...) with its own columns. Untick summary sheets, press Import.
 
 5. BACKUPS
-   Admin: Activity log (all) > Download full backup. Your data lives in:
+   Admin: Activity log (all) > Download full backup. Your data and stockroom.conf live in:
      Windows: %AppData%\Stockroom
      Mac:     ~/Library/Application Support/Stockroom
      Linux:   ~/.config/Stockroom
 
-OPTIONS (advanced)
-   --addr 127.0.0.1:8080   only this computer can use it
-   --addr :9000            use port 9000
-   --data D:\Stockroom     keep the data in another folder
-   --no-browser            don't open a browser (for servers)
+6. ON A SERVER (starts by itself, no window needed)
+   Windows: put this folder at C:\Stockroom, then double-click install-service.bat.
+   Linux:   sudo ./install.sh
+   The data then lives in C:\ProgramData\Stockroom or /var/lib/stockroom.
+
+MORE
+   The "guides" folder explains everything:
+     HOW-IT-WORKS.md  what Stockroom is made of
+     INSTALL.md       what you need, settings, updating
+     SERVER.md        running on a server, HTTPS, scheduled backups
+     DATABASE.md      using MySQL or MariaDB instead of the built-in database
+
+   Settings (port, database, HTTPS) go in stockroom.conf in the data folder.
+   It's created on first start with every setting explained.
+
+   Forgot the Admin password? On the Stockroom computer run:
+     Stockroom --reset-password YOUR-USERNAME
