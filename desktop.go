@@ -168,7 +168,7 @@ func (d *desktopApp) stopSharing() {
 	}
 }
 
-// normalizeServer turns what people type ("192.168.1.20:8080", "stockroom.din.local") into a URL.
+// normalizeServer turns what people type ("192.168.1.20:8080", "stockroom.company.local") into a URL.
 func normalizeServer(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {

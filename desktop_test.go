@@ -10,7 +10,7 @@ import (
 func TestNormalizeServer(t *testing.T) {
 	for in, want := range map[string]string{
 		"192.168.1.20:8080":              "http://192.168.1.20:8080/",
-		" stockroom.din.local ":          "http://stockroom.din.local/",
+		" stockroom.company.local ":          "http://stockroom.company.local/",
 		"https://stock.example.com/p/1/": "https://stock.example.com/",
 	} {
 		if got, err := normalizeServer(in); err != nil || got != want {

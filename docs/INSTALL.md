@@ -68,7 +68,7 @@ If they can't connect:
 1. **Firewall:** on Windows, allow Stockroom when Windows asks ("Private networks" is enough). The
    service installer opens the port for you.
 2. **Same network:** they must be on the office network or VPN, not guest Wi-Fi.
-3. **Changing address:** the server's address can change when it restarts. Ask IT for a fixed (reserved) IP address, or a name such as `stockroom.din.local`.
+3. **Changing address:** the server's address can change when it restarts. Ask IT for a fixed (reserved) IP address, or a name such as `stockroom.company.local`.
 
 Next, add your team (**Team & access** in a project) and import your Excel workbook (**Import from Excel**).
 

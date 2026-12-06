@@ -7,7 +7,7 @@ with the server and everyone on the network can use it.
 
 - **A server or always-on PC.** 1 CPU core, 512 MB of free memory and 1 GB of disk is plenty.
 - **A fixed address for it.** Ask whoever runs the network for a reserved IP (e.g. `192.168.1.20`),
-  ideally with a name such as `stockroom.din.local`.
+  ideally with a name such as `stockroom.company.local`.
 - **A port.** The default is 8080. Use `ADDR=:80` in `stockroom.conf` to let people type the address
   without `:8080`, as long as nothing else on the server (such as IIS) uses port 80.
 - **A database choice.** The built-in file needs nothing extra and suits almost everyone. To use
@@ -99,7 +99,7 @@ TLS_CERT=C:\Stockroom\certs\stockroom.crt
 TLS_KEY=C:\Stockroom\certs\stockroom.key
 ```
 
-Restart Stockroom and open `https://stockroom.din.local/`. Linux paths work the same way; keep the key
+Restart Stockroom and open `https://stockroom.company.local/`. Linux paths work the same way; keep the key
 readable only by the `stockroom` user.
 
 ### B: Behind a web server you already run (IIS, nginx, Apache, Caddy)
@@ -119,7 +119,7 @@ request goes through that web server.
 **Caddy** (gets certificates by itself; `tls internal` for names that only exist inside the office):
 
 ```
-stockroom.din.local {
+stockroom.company.local {
     tls internal
     reverse_proxy 127.0.0.1:8080
 }
@@ -130,7 +130,7 @@ stockroom.din.local {
 ```nginx
 server {
     listen 443 ssl;
-    server_name stockroom.din.local;
+    server_name stockroom.company.local;
     ssl_certificate     /etc/ssl/stockroom.crt;
     ssl_certificate_key /etc/ssl/stockroom.key;
     client_max_body_size 64m;              # Excel imports

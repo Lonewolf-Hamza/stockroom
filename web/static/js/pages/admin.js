@@ -21,7 +21,7 @@ export async function renderProjects(page) {
   const { projects } = await api.get('/api/projects');
   const active = projects.filter((p) => !p.archived), archived = projects.filter((p) => p.archived);
   function create() {
-    const name = h('input', { required: true, autofocus: true, placeholder: 'e.g. DIN IT, Head Office Store, Branch 2' });
+    const name = h('input', { required: true, autofocus: true, placeholder: 'e.g. IT Department, Head Office Store, Branch 2' });
     const cur = h('input', { value: 'PKR', maxlength: 3, style: 'text-transform:uppercase' });
     modal({ title: 'New project', body: h('div', null,
       h('p', { class: 'muted small' }, 'A project is a separate inventory with its own sites, items, team and invoices.'),

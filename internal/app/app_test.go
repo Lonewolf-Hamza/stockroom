@@ -185,7 +185,7 @@ func TestProjectsAreSeparate(t *testing.T) {
 	_, base, admin, loc := setup(t)
 	admin.must("POST", admin.p("/items"), map[string]any{"name": "Router", "sku": "R1", "opening_qty": 1, "opening_location_id": loc}, 200)
 
-	p2 := num(admin.must("POST", "/api/projects", map[string]string{"name": "DIN Homes"}, 200)["id"])
+	p2 := num(admin.must("POST", "/api/projects", map[string]string{"name": "Branch Two"}, 200)["id"])
 	other := *admin
 	other.pid = p2
 	// Same code in another project is fine; items don't leak across.
@@ -202,7 +202,7 @@ func TestProjectsAreSeparate(t *testing.T) {
 	mgr.must("GET", mgr.p("/members"), nil, 200)
 	mgr.must("GET", fmt.Sprintf("/api/p/%d/items", admin.pid), nil, 404)
 	mgr.must("POST", "/api/projects", map[string]string{"name": "Mine"}, 403)
-	mgr.must("PUT", mgr.p("/project"), map[string]any{"name": "DIN Homes Store", "currency": "PKR"}, 200)
+	mgr.must("PUT", mgr.p("/project"), map[string]any{"name": "Branch Store", "currency": "PKR"}, 200)
 	// Managers can't make other managers.
 	mgr.must("POST", mgr.p("/members"), map[string]any{"new": true, "username": "max", "name": "Max", "password": "password123", "role": "manager"}, 403)
 	mgr.must("POST", mgr.p("/members"), map[string]any{"new": true, "username": "max", "name": "Max", "password": "password123", "perms": Perms{"items.view": Allow}}, 200)
@@ -214,7 +214,7 @@ func TestProjectsAreSeparate(t *testing.T) {
 	found := false
 	for _, e := range entries {
 		m := e.(map[string]any)
-		if m["project"] == "DIN Homes Store" && m["user"] == "maya" {
+		if m["project"] == "Branch Store" && m["user"] == "maya" {
 			found = true
 		}
 	}
@@ -381,7 +381,7 @@ func TestImportWorkbook(t *testing.T) {
 	}
 	f.NewSheet("Monitors")
 	mrows := [][]any{{"Asset ID", "Site", "Location / Department", "Brand", "Model", "Stock Status", "Working Condition", "Screen Size (inch)"},
-		{"", "Din Homes", "Warehouse", "Dell", "Dell LCD", "In Stock", "Not Working", "22"}, {"", "Din Homes", "Warehouse", "Dell", "Dell LCD", "In Stock", "Working", "17"}}
+		{"", "North Branch", "Warehouse", "Dell", "Dell LCD", "In Stock", "Not Working", "22"}, {"", "North Branch", "Warehouse", "Dell", "Dell LCD", "In Stock", "Working", "17"}}
 	for i, r := range mrows {
 		f.SetSheetRow("Monitors", fmt.Sprintf("A%d", i+1), &r)
 	}
