@@ -8,6 +8,8 @@ or connect everyone's app to the company's Stockroom server. Macs, phones and ta
 inventory in a browser. It also runs on **Mac and Linux**, and nothing else needs to be installed. On a server it runs as a Windows service or a Linux systemd service, keeping its data
 in its built-in database or in MySQL / MariaDB.
 
+**[⬇ Download for Windows](https://github.com/Lonewolf-Hamza/stockroom/releases/latest/download/Stockroom-windows-setup.exe)**: always the newest version. Other systems are on the [Releases](https://github.com/Lonewolf-Hamza/stockroom/releases/latest) page.
+
 ## Guides
 
 | Guide | For |
