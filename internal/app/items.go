@@ -215,7 +215,7 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, a *Acce
 		order = "x.name COLLATE NOCASE, x.id"
 	}
 	var total int
-	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM (`+outer+`)`, args...).Scan(&total); err != nil {
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM (`+outer+`) n`, args...).Scan(&total); err != nil {
 		return err
 	}
 	limit, _ := strconv.Atoi(qv.Get("limit"))
@@ -474,7 +474,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, a *Acce
 			WHERE i.project_id=? AND i.archived=0`+cond+fc, append(append([]any{a.ProjectID}, args...), fa...)...).Scan(&units, &value)
 		lowRows, err := s.DB.Query(`SELECT * FROM (SELECT i.id, i.name, COALESCE(i.sku,''), i.unit, i.reorder_level,
 			COALESCE((SELECT SUM(s.qty) FROM stock s WHERE s.item_id=i.id`+cond+`),0) AS qty
-			FROM items i WHERE i.project_id=? AND i.archived=0 AND i.reorder_level>0`+fc+`) WHERE qty<=reorder_level ORDER BY qty/reorder_level, name`,
+			FROM items i WHERE i.project_id=? AND i.archived=0 AND i.reorder_level>0`+fc+`) lowq WHERE qty<=reorder_level ORDER BY qty/reorder_level, name`,
 			append(append(append([]any{}, args...), a.ProjectID), fa...)...)
 		if err != nil {
 			return err
@@ -1010,7 +1010,18 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request, u *User) e
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "backup.db")
-	if _, err := s.DB.Exec(`VACUUM INTO ?`, path); err != nil {
+	if s.DB.Kind == "mysql" {
+		// Same backup file as the SQLite version: a complete Stockroom database in one file.
+		out, err := OpenDB(path)
+		if err != nil {
+			return err
+		}
+		err = CopyData(s.DB, out)
+		out.Close()
+		if err != nil {
+			return err
+		}
+	} else if _, err := s.DB.Exec(`VACUUM INTO ?`, path); err != nil {
 		return err
 	}
 	audit(s.DB, 0, u.ID, "backup", "", 0, "Downloaded a backup")

@@ -12,7 +12,7 @@ import (
 // An action is a change to the inventory. Depending on the person's permission level it either runs
 // straight away or becomes a request that waits for a manager's approval.
 type actionCtx struct {
-	tx         *sql.Tx
+	tx         *Tx
 	actor      *Access // who asked for the change
 	approverID int64   // who approved it, if it went through approval
 }

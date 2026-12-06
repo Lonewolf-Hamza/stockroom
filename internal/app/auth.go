@@ -158,7 +158,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, uid int64)
 	s.DB.Exec(`UPDATE users SET last_login=? WHERE id=?`, now(), uid)
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: tok, Path: "/", Expires: exp,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.isHTTPS(r),
 	})
 	return nil
 }
@@ -237,12 +237,25 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func clientIP(r *http.Request) string {
+// clientIP is the address of the person's computer. Behind a reverse proxy (TrustProxy), it's the
+// last address the proxy added to X-Forwarded-For.
+func (s *Server) clientIP(r *http.Request) string {
+	if s.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// isHTTPS reports whether the person reached Stockroom over HTTPS, directly or through a trusted proxy.
+func (s *Server) isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || (s.TrustProxy && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
 }
 
 // tooManyFails limits password guessing: 10 failures per IP in 15 minutes.
@@ -268,7 +281,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	if s.tooManyFails(ip, false) {
 		return &apiError{http.StatusTooManyRequests, "Too many wrong attempts. Please wait 15 minutes and try again."}
 	}

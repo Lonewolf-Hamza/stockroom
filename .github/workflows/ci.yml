@@ -12,4 +12,31 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
+      - run: GOOS=windows go vet .
       - run: go test ./...
+
+  # The same tests against each database server Stockroom supports.
+  database:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: ['mysql:8.0', 'mysql:8.4', 'mariadb:10.6', 'mariadb:11.4']
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MARIADB_ROOT_PASSWORD: test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ptest || mariadb-admin ping -h 127.0.0.1 -ptest"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./internal/app/
+        env:
+          STOCKROOM_TEST_MYSQL: mysql://root:test@127.0.0.1:3306/

@@ -9,7 +9,7 @@ import (
 )
 
 // OpenDB opens (or creates) the SQLite database at path and brings its schema up to date.
-func OpenDB(path string) (*sql.DB, error) {
+func OpenDB(path string) (*DB, error) {
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -17,11 +17,12 @@ func OpenDB(path string) (*sql.DB, error) {
 	}
 	// One connection keeps SQLite writes simple and safe. Plenty for a team-sized inventory.
 	db.SetMaxOpenConns(1)
-	if err := migrate(db); err != nil {
+	d := &DB{db, "sqlite"}
+	if err := migrate(d); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return db, nil
+	return d, nil
 }
 
 var migrations = []string{
@@ -307,7 +308,7 @@ CREATE TABLE invoice_lines(
 `,
 }
 
-func migrate(db *sql.DB) error {
+func migrate(db *DB) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err

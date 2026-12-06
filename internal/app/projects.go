@@ -1,7 +1,6 @@
 package app
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -308,7 +307,7 @@ type memberInput struct {
 	New      bool   `json:"new"` // create a new account
 }
 
-func (s *Server) saveMember(tx *sql.Tx, a *Access, uid int64, in memberInput, isNew bool) error {
+func (s *Server) saveMember(tx *Tx, a *Access, uid int64, in memberInput, isNew bool) error {
 	if in.Role != "manager" {
 		in.Role = "member"
 	}
