@@ -14,9 +14,10 @@ import (
 )
 
 type Server struct {
-	DB         *sql.DB
+	DB         *DB
 	Version    string
 	SetupToken string // required to create the Owner account on first run
+	TrustProxy bool   // behind a reverse proxy (IIS, nginx, Caddy): trust X-Forwarded-For / -Proto
 	Static     fs.FS
 
 	mu         sync.Mutex

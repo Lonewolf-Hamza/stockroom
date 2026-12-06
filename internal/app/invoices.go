@@ -1,7 +1,6 @@
 package app
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -455,7 +454,7 @@ func (s *Server) handleInvoicePaid(w http.ResponseWriter, r *http.Request, a *Ac
 	return nil
 }
 
-func nextInvoiceNumber(tx *sql.Tx, pid int64, kind string) string {
+func nextInvoiceNumber(tx *Tx, pid int64, kind string) string {
 	prefix := "INV-"
 	if kind == "purchase" {
 		prefix = "BILL-"

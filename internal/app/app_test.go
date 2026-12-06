@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -27,16 +29,48 @@ type client struct {
 
 func newServer(t *testing.T) (*Server, string) {
 	t.Helper()
-	db, err := OpenDB(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := openTestDB(t)
 	s := &Server{DB: db, Version: "test", SetupToken: "setup-secret",
 		Static: fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	return s, ts.URL
+}
+
+var testDBs int
+
+// openTestDB gives each test a new database: SQLite by default, or MySQL/MariaDB when
+// STOCKROOM_TEST_MYSQL is set to a server URL such as mysql://root@127.0.0.1:3306/
+func openTestDB(t *testing.T) *DB {
+	t.Helper()
+	base := os.Getenv("STOCKROOM_TEST_MYSQL")
+	if base == "" {
+		db, err := OpenDB(filepath.Join(t.TempDir(), "test.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		return db
+	}
+	testDBs++
+	name := fmt.Sprintf("stockroom_test_%d_%d", os.Getpid(), testDBs)
+	cfg, err := mysqlConfig(strings.TrimSuffix(base, "/") + "/mysql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec("CREATE DATABASE " + name); err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenMySQL(strings.TrimSuffix(base, "/") + "/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close(); admin.Exec("DROP DATABASE " + name); admin.Close() })
+	return db
 }
 
 func newClient(t *testing.T, base string) *client {
@@ -440,24 +474,27 @@ func TestImportWorkbook(t *testing.T) {
 }
 
 func TestMigrateFromV1(t *testing.T) {
+	if os.Getenv("STOCKROOM_TEST_MYSQL") != "" {
+		t.Skip("SQLite-only")
+	}
 	path := filepath.Join(t.TempDir(), "old.db")
-	db, err := sql.Open("sqlite", "file:"+path)
+	old, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.Exec(migrations[0])
-	db.Exec(`PRAGMA user_version=1`)
-	db.Exec(`INSERT INTO settings VALUES('company','Old Co'),('currency','PKR')`)
-	db.Exec(`INSERT INTO users(id,username,name,password_hash,is_owner,created_at) VALUES(1,'boss','Boss','x',1,'t'),(2,'sam','Sam','x',0,'t')`)
-	db.Exec(`UPDATE users SET perms='{"items.view":"allow"}' WHERE id=2`)
-	db.Exec(`INSERT INTO categories(id,name) VALUES(1,'Safety')`)
-	db.Exec(`INSERT INTO locations(id,name) VALUES(1,'Main')`)
-	db.Exec(`INSERT INTO items(id,sku,name,category_id,created_at,updated_at) VALUES(1,'G1','Gloves',1,'t','t')`)
-	db.Exec(`INSERT INTO stock VALUES(1,1,12)`)
-	db.Exec(`INSERT INTO movements(item_id,type,to_location,qty,created_at) VALUES(1,'receive',1,12,'t')`)
-	db.Close()
+	old.Exec(migrations[0])
+	old.Exec(`PRAGMA user_version=1`)
+	old.Exec(`INSERT INTO settings VALUES('company','Old Co'),('currency','PKR')`)
+	old.Exec(`INSERT INTO users(id,username,name,password_hash,is_owner,created_at) VALUES(1,'boss','Boss','x',1,'t'),(2,'sam','Sam','x',0,'t')`)
+	old.Exec(`UPDATE users SET perms='{"items.view":"allow"}' WHERE id=2`)
+	old.Exec(`INSERT INTO categories(id,name) VALUES(1,'Safety')`)
+	old.Exec(`INSERT INTO locations(id,name) VALUES(1,'Main')`)
+	old.Exec(`INSERT INTO items(id,sku,name,category_id,created_at,updated_at) VALUES(1,'G1','Gloves',1,'t','t')`)
+	old.Exec(`INSERT INTO stock VALUES(1,1,12)`)
+	old.Exec(`INSERT INTO movements(item_id,type,to_location,qty,created_at) VALUES(1,'receive',1,12,'t')`)
+	old.Close()
 
-	db, err = OpenDB(path)
+	db, err := OpenDB(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,5 +526,45 @@ func TestParseHelpers(t *testing.T) {
 		if got := normDate(in); got != want {
 			t.Errorf("normDate(%q) = %q want %q", in, got, want)
 		}
+	}
+}
+
+func TestCopyData(t *testing.T) {
+	s, _, admin, loc := setup(t)
+	cat := num(admin.must("POST", admin.p("/categories"), map[string]any{"name": "Routers", "kind": "asset", "fields": []map[string]string{{"label": "IP Address"}}}, 200)["id"])
+	admin.must("POST", admin.p("/items"), map[string]any{"category_id": cat, "sku": "R-1", "brand": "TP-Link", "model": "Archer", "custom": map[string]string{"ip_address": "10.0.0.1"}, "condition": "not_working", "opening_location_id": loc}, 200)
+	dept := num(admin.must("POST", admin.p("/locations"), map[string]any{"name": "Racks", "parent_id": loc}, 200)["id"])
+	_ = dept
+	out, err := OpenDB(filepath.Join(t.TempDir(), "copy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := CopyData(s.DB, out); err != nil {
+		t.Fatal(err)
+	}
+	var name, cond, custom string
+	out.QueryRow(`SELECT name, condition, custom FROM items WHERE sku='R-1'`).Scan(&name, &cond, &custom)
+	var users, locs int
+	out.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users)
+	out.QueryRow(`SELECT COUNT(*) FROM locations WHERE parent_id IS NOT NULL`).Scan(&locs)
+	if name != "TP-Link Archer" || cond != "not_working" || !strings.Contains(custom, "10.0.0.1") || users != 1 || locs != 1 {
+		t.Fatalf("copy lost data: %q %q %q users=%d depts=%d", name, cond, custom, users, locs)
+	}
+	if err := CopyData(s.DB, out); err == nil {
+		t.Fatal("copying into a database with data should be refused")
+	}
+	// And back the other way, into a new database of the kind under test (SQLite, or MySQL when set).
+	back := openTestDB(t)
+	if err := CopyData(out, back); err != nil {
+		t.Fatal(err)
+	}
+	var cond2 string
+	back.QueryRow(`SELECT condition FROM items WHERE sku='R-1'`).Scan(&cond2)
+	var nextID int64
+	back.Exec(`INSERT INTO audit(action,created_at) VALUES('x','t')`)
+	back.QueryRow(`SELECT MAX(id) FROM audit`).Scan(&nextID)
+	if cond2 != "not_working" || nextID < 2 {
+		t.Fatalf("copy back: condition %q, next audit id %d", cond2, nextID)
 	}
 }

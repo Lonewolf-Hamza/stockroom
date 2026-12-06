@@ -468,15 +468,15 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 }
 
 type importer struct {
-	c                                                *actionCtx
-	catIDs                                           map[string]int64
-	catKind                                          map[int64]string
-	locIDs                                           map[string]int64
-	people                                           map[string]int64
-	matched                                          map[int64]bool // items already matched by an earlier row
-	defaultLoc                                       int64
-	updateExisting                                   bool
-	note                                             string
+	c                                                     *actionCtx
+	catIDs                                                map[string]int64
+	catKind                                               map[int64]string
+	locIDs                                                map[string]int64
+	people                                                map[string]int64
+	matched                                               map[int64]bool // items already matched by an earlier row
+	defaultLoc                                            int64
+	updateExisting                                        bool
+	note                                                  string
 	created, updated, skipped, stockSet, newCats, newLocs int
 }
 
