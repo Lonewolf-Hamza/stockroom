@@ -28,14 +28,14 @@ export function renderLogin(root, status) {
       await enterApp(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
     } catch (ex) { showErr(err, ex.message); btn.disabled = false; pass.select(); }
   } }, err, field('Username', user), field('Password', pass), btn,
-  h('p', { class: 'muted small center' }, 'Forgot your password? Ask the Owner to set a new one.'));
-  card(root, status.company ? `Sign in to ${status.company}` : 'Sign in', null, form);
+  h('p', { class: 'muted small center' }, 'Forgot your password? Ask the Admin or your project manager to set a new one.'));
+  card(root, status.site_name && status.site_name !== 'Stockroom' ? `Sign in to ${status.site_name}` : 'Sign in to Stockroom', null, form);
 }
 
 export function renderSetup(root, token, status) {
   if (!token) {
     card(root, 'Finish setting up Stockroom', null, h('div', null,
-      h('p', null, 'To create the Owner account, open the setup link that Stockroom showed when it started.'),
+      h('p', null, 'To create the Admin account, open the setup link that Stockroom showed when it started.'),
       h('p', { class: 'muted' }, 'It looks like http://localhost:8080/setup?token=… and is printed in the Stockroom window (or the server log).')));
     return;
   }
@@ -46,7 +46,7 @@ export function renderSetup(root, token, status) {
   const pass2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
   const currency = h('input', { value: guessCurrency(), maxlength: 3, style: 'text-transform:uppercase' });
   const err = errorBox();
-  const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Create Owner account');
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Create Admin account');
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
     if (pass.value !== pass2.value) return showErr(err, "The two passwords don't match.");
@@ -57,12 +57,12 @@ export function renderSetup(root, token, status) {
       await enterApp('/');
     } catch (ex) { showErr(err, ex.message); btn.disabled = false; }
   } }, err,
-  field('Business name', company),
+  field('First project name', company, 'Your business, department or site. You can add more projects later.'),
   h('div', { class: 'grid2' }, field('Your name', name), field('Currency', currency, '3-letter code, e.g. USD, PKR, AED')),
   field('Username', user, 'You sign in with this.'),
   h('div', { class: 'grid2' }, field('Password', pass, 'At least 8 characters.'), field('Repeat password', pass2)),
   btn);
-  card(root, 'Welcome to Stockroom', 'You are creating the Owner account. The Owner has full access and decides who else can use Stockroom and what they can do.', form);
+  card(root, 'Welcome to Stockroom', 'You are creating the Admin account. The Admin creates projects, sees everything, and decides who else can use Stockroom.', form);
 }
 
 function guessCurrency() {
@@ -88,6 +88,6 @@ export function renderForcePassword(root) {
       await api.post('/api/me/password', { current: cur.value, new: pass.value });
       await enterApp(location.pathname);
     } catch (ex) { showErr(err, ex.message); btn.disabled = false; }
-  } }, err, field('Password the Owner gave you', cur), field('New password', pass, 'At least 8 characters. Only you will know it.'), field('Repeat new password', pass2), btn);
-  card(root, `Hi ${state.me.name}, choose your own password`, 'The Owner set a temporary password for you. Pick your own before you start.', form);
+  } }, err, field('Temporary password you were given', cur), field('New password', pass, 'At least 8 characters. Only you will know it.'), field('Repeat new password', pass2), btn);
+  card(root, `Hi ${state.me.name}, choose your own password`, 'You were given a temporary password. Pick your own before you start.', form);
 }
