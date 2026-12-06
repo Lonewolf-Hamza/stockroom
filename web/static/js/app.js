@@ -13,6 +13,7 @@ import * as settings from './pages/settings.js';
 import * as faults from './pages/faults.js';
 import * as invoices from './pages/invoices.js';
 import * as admin from './pages/admin.js';
+import * as employees from './pages/employees.js';
 
 // Shared state: who is signed in, the current project, and lookup lists for it.
 export const state = {
@@ -37,6 +38,9 @@ export const KIND_HELP = {
   stock: 'Counted, kept as spares or for sale.',
   consumable: 'Counted and used up: paper, connectors, clips.',
 };
+
+// seesHolders: whether this person may see who has what (and so the employees list).
+export const seesHolders = () => can('items.view') && !hides('assigned_to') && !state.ownOnly;
 
 // P builds an API path in the current project; L builds an app link in it.
 export const P = (path) => `/api/p/${state.pid}${path}`;
@@ -78,6 +82,7 @@ const projectRoutes = [
   ['/stock', stock.render],
   ['/stock/:mode', stock.render],
   ['/faults', faults.render],
+  ['/employees', employees.render],
   ['/invoices', invoices.renderList],
   ['/invoices/new', invoices.renderForm],
   ['/invoices/:id', invoices.renderView],
@@ -193,6 +198,7 @@ function projectNav() {
     ['', 'home', 'Dashboard', true],
     ['/items', 'box', state.ownOnly ? 'My equipment' : 'Items & assets', can('items.view')],
     ['/stock', 'arrows', 'Stock in / out', ['stock.receive', 'stock.issue', 'stock.transfer', 'stock.adjust'].some((p) => level(p) !== 'none')],
+    ['/employees', 'badge', 'Employees', seesHolders()],
     ['/faults', 'alert', 'Faults & repairs', on('faults') && (can('items.view') || can('tickets.create') || can('tickets.manage'))],
     ['/invoices', 'receipt', 'Invoices & bills', on('invoices') && can('sales.view')],
     ['/history', 'clock', 'History', can('items.view') || can('reports.view')],
@@ -240,8 +246,22 @@ function buildShell(pid) {
     icon('chevron', 16));
   document.addEventListener('click', () => { switcherMenu.hidden = true; });
 
+  // Search from anywhere: names, codes, serials, categories, and who has it (name, employee ID, phone, email).
+  const findBox = h('input', { type: 'search', placeholder: 'Search everything…', 'aria-label': 'Search everything', enterkeyhint: 'search' });
+  const finder = pid && can('items.view') ? h('form', { class: 'nav-search', role: 'search', onsubmit: (e) => {
+    e.preventDefault();
+    const q = findBox.value.trim();
+    if (q) { findBox.value = ''; findBox.blur(); go(L('/items?q=' + encodeURIComponent(q))); }
+  } }, icon('search', 16), findBox) : null;
+  if (finder) {
+    document.onkeydown = (e) => {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) { e.preventDefault(); findBox.focus(); }
+    };
+  }
+
   const sidebar = h('nav', { class: 'sidebar', 'aria-label': 'Main' },
     h('div', { class: 'switch-wrap' }, switcher, switcherMenu),
+    finder,
     h('div', { class: 'nav' }, links,
       pid && isAdmin() ? [h('div', { class: 'nav-sep' }, 'Admin'), ...globalNav().slice(0, 3).map(([href, ic, label]) => h('a', { href, 'data-link': true, class: 'nav-link' }, icon(ic), h('span', null, label)))] : null),
     h('div', { class: 'me' },

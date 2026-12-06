@@ -207,6 +207,7 @@ var mysqlSchema = []string{
   UNIQUE(project_id, parent_key, name),
   FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
   FOREIGN KEY(parent_id) REFERENCES locations(id))`,
+	mysqlEmployees,
 	`CREATE TABLE items(
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   project_id BIGINT NOT NULL,
@@ -229,6 +230,7 @@ var mysqlSchema = []string{
   fault_date VARCHAR(40) NOT NULL DEFAULT '',
   assigned_to TEXT NOT NULL DEFAULT (''),
   assigned_user_id BIGINT,
+  employee_id BIGINT,
   purchase_date VARCHAR(40) NOT NULL DEFAULT '',
   warranty_expiry VARCHAR(40) NOT NULL DEFAULT '',
   archived TINYINT NOT NULL DEFAULT 0,
@@ -240,7 +242,8 @@ var mysqlSchema = []string{
   INDEX items_serial(serial),
   FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
   FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE SET NULL,
-  FOREIGN KEY(assigned_user_id) REFERENCES users(id) ON DELETE SET NULL)`,
+  FOREIGN KEY(assigned_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE SET NULL)`,
 	`CREATE TABLE stock(
   item_id BIGINT NOT NULL,
   location_id BIGINT NOT NULL,
@@ -374,12 +377,33 @@ const mysqlSecurityQuestions = `CREATE TABLE security_questions(
   PRIMARY KEY(user_id, position),
   FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)`
 
+// Employees: people who hold the company's equipment but don't sign in to Stockroom.
+const mysqlEmployees = `CREATE TABLE employees(
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  code VARCHAR(100) NOT NULL DEFAULT '',
+  phone VARCHAR(100) NOT NULL DEFAULT '',
+  email VARCHAR(255) NOT NULL DEFAULT '',
+  department VARCHAR(255) NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT (''),
+  archived TINYINT NOT NULL DEFAULT 0,
+  created_at VARCHAR(40) NOT NULL,
+  updated_at VARCHAR(40) NOT NULL,
+  INDEX employees_name(project_id, name),
+  FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE)`
+
+const mysqlTableOpts = ` ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
 // mysqlUpgrades[v] upgrades a MySQL database from version v to v+1. Every SQLite migration added
 // after the first MySQL release needs a matching entry here.
 var mysqlUpgrades = map[int][]string{
-	2: {mysqlSecurityQuestions + ` ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`},
+	2: {mysqlSecurityQuestions + mysqlTableOpts},
 	3: {"ALTER TABLE projects ADD COLUMN features_off TEXT NOT NULL DEFAULT ('[]')",
 		"ALTER TABLE projects ADD COLUMN kind_labels TEXT NOT NULL DEFAULT ('{}')"},
+	4: {mysqlEmployees + mysqlTableOpts,
+		"ALTER TABLE items ADD COLUMN employee_id BIGINT",
+		"ALTER TABLE items ADD CONSTRAINT items_employee FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE SET NULL"},
 }
 
 func migrateMySQL(db *DB) error {

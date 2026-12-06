@@ -185,6 +185,15 @@ legend { font-weight: 600; font-size: .92em; padding: 0 6px; }
 .search input { padding-left: 34px !important; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 99px; background: var(--surface); cursor: pointer; font-size: .9em; white-space: nowrap; }
 .chip input { accent-color: var(--accent); }
+/* Search from anywhere, in the menu */
+.nav-search { position: relative; display: flex; align-items: center; margin: 4px 10px 6px; }
+.nav-search .icon { position: absolute; left: 10px; color: var(--muted); pointer-events: none; }
+.nav-search input { padding-left: 32px !important; min-height: 34px !important; background: var(--surface-2) !important; }
+/* Who has it, and what else they have */
+.holder select + input, .holder input + select { margin-top: 6px; }
+.holder-has { margin: -4px 0 14px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
+.has-list { margin: 6px 0 0; padding-left: 18px; }
+.has-list li { margin: 2px 0; }
 .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
 /* ---- Notices, badges ---- */

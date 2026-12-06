@@ -466,6 +466,19 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 	if prow != nil {
 		prow.Close()
 	}
+	// Employees already on the list are linked by name too. (New names aren't added as employees:
+	// the column often holds a department or a desk.)
+	im.employees = map[string]int64{}
+	erow, _ := c.tx.Query(`SELECT id, name FROM employees WHERE project_id=? AND archived=0 ORDER BY id DESC`, c.pid())
+	for erow != nil && erow.Next() {
+		var id int64
+		var name string
+		erow.Scan(&id, &name)
+		im.employees[strings.ToLower(name)] = id
+	}
+	if erow != nil {
+		erow.Close()
+	}
 	im.note = "Imported from spreadsheet"
 	if in.FileName != "" {
 		im.note = "Imported from " + in.FileName
@@ -518,6 +531,7 @@ type importer struct {
 	catKind                                               map[int64]string
 	locIDs                                                map[string]int64
 	people                                                map[string]int64
+	employees                                             map[string]int64
 	matched                                               map[int64]bool // items already matched by an earlier row
 	defaultLoc                                            int64
 	updateExisting                                        bool
@@ -706,13 +720,15 @@ func (im *importer) row(row ImportRow, kind string) error {
 	}
 
 	status, condition := "", ""
-	var assignedUser *int64
+	var assignedUser, employee *int64
 	if isAsset {
 		status = matchKey(row.Status, assetStatuses, statusAliases, "in_stock")
 		condition = matchKey(row.Condition, assetConditions, conditionAliases, "not_tested")
 		if t(row.AssignedTo) != "" {
 			if id, ok := im.people[strings.ToLower(t(row.AssignedTo))]; ok {
 				assignedUser = &id
+			} else if id, ok := im.employees[strings.ToLower(t(row.AssignedTo))]; ok {
+				employee = &id
 			}
 			if row.Status == "" {
 				status = "deployed"
@@ -730,10 +746,10 @@ func (im *importer) row(row ImportRow, kind string) error {
 			unit, reorder = "unit", 0
 		}
 		cj, _ := json.Marshal(custom)
-		res, err := c.tx.Exec(`INSERT INTO items(project_id,sku,name,description,category_id,unit,barcode,cost,price,reorder_level,custom,serial,brand,model,status,condition,fault,fault_date,assigned_to,assigned_user_id,purchase_date,warranty_expiry,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		res, err := c.tx.Exec(`INSERT INTO items(project_id,sku,name,description,category_id,unit,barcode,cost,price,reorder_level,custom,serial,brand,model,status,condition,fault,fault_date,assigned_to,assigned_user_id,employee_id,purchase_date,warranty_expiry,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			c.pid(), nullStr(row.SKU), name, t(row.Description), catID, unit, t(row.Barcode), cost, price, reorder, string(cj),
-			row.Serial, row.Brand, row.Model, status, condition, t(row.Fault), normDate(row.FaultDate), t(row.AssignedTo), assignedUser,
+			row.Serial, row.Brand, row.Model, status, condition, t(row.Fault), normDate(row.FaultDate), t(row.AssignedTo), assignedUser, employee,
 			normDate(row.PurchaseDate), normDate(row.WarrantyExpiry), ts, ts)
 		if err != nil {
 			if strings.Contains(err.Error(), "UNIQUE") {
@@ -772,7 +788,7 @@ func (im *importer) row(row ImportRow, kind string) error {
 			set(&it.Unit, row.Unit)
 		}
 		if t(row.AssignedTo) != "" {
-			it.AssignedTo, it.AssignedUserID = t(row.AssignedTo), assignedUser
+			it.AssignedTo, it.AssignedUserID, it.EmployeeID = t(row.AssignedTo), assignedUser, employee
 		}
 		if isAsset {
 			if row.Status != "" || t(row.AssignedTo) != "" {
@@ -799,9 +815,9 @@ func (im *importer) row(row ImportRow, kind string) error {
 		}
 		cj, _ := json.Marshal(it.Custom)
 		_, err = c.tx.Exec(`UPDATE items SET name=?,description=?,category_id=?,unit=?,barcode=?,cost=?,price=?,reorder_level=?,custom=?,serial=?,brand=?,model=?,
-			status=?,condition=?,fault=?,fault_date=?,assigned_to=?,assigned_user_id=?,purchase_date=?,warranty_expiry=?,archived=0,updated_at=? WHERE id=?`,
+			status=?,condition=?,fault=?,fault_date=?,assigned_to=?,assigned_user_id=?,employee_id=?,purchase_date=?,warranty_expiry=?,archived=0,updated_at=? WHERE id=?`,
 			it.Name, it.Description, it.CategoryID, it.Unit, it.Barcode, it.Cost, it.Price, it.ReorderLevel, string(cj), it.Serial, it.Brand, it.Model,
-			it.Status, it.Condition, it.Fault, it.FaultDate, it.AssignedTo, it.AssignedUserID, it.PurchaseDate, it.WarrantyExpiry, ts, itemID)
+			it.Status, it.Condition, it.Fault, it.FaultDate, it.AssignedTo, it.AssignedUserID, it.EmployeeID, it.PurchaseDate, it.WarrantyExpiry, ts, itemID)
 		if err != nil {
 			return err
 		}

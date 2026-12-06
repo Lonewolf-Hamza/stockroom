@@ -140,6 +140,10 @@ func (s *Server) Handler() http.Handler {
 	p("POST", "/tickets", needs("faults", s.handleCreateTicket))
 	p("PUT", "/tickets/{id}", needs("faults", s.handleUpdateTicket))
 
+	p("GET", "/employees", s.handleListEmployees)
+	p("POST", "/employees", s.handleSaveEmployee)
+	p("PUT", "/employees/{id}", s.handleSaveEmployee)
+
 	p("GET", "/locations", s.handleListLocations)
 	p("POST", "/locations", needs("locations", s.handleSaveLocation))
 	p("PUT", "/locations/{id}", needs("locations", s.handleSaveLocation))

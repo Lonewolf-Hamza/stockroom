@@ -30,6 +30,11 @@ in its built-in database or in MySQL / MariaDB.
   - **Stock / spares** are counted in quantities and kept as backup, with reorder warnings.
   - **Accessories** are counted and used up: paper, connectors, clips. Taking them out is recorded as "used".
   Each category has its **own fields** (RAM and Processor for laptops, Ports and IP address for switches).
+- **Employees**: people who have the company's equipment but don't sign in (name, employee ID, department,
+  phone, email). When you assign a laptop you can pick them, or add a new one there and then; it shows what
+  they already have. Giving an asset to someone marks it Deployed; handing it back puts it In stock.
+- **Search everything**, from the box at the top of the menu (press `/`): names, codes, serials, categories,
+  and who has it by name, employee ID, phone or email. Filter by location, kind, status, and whether it's given out.
 - **Switch off what you don't use**: in Project settings, the project manager or the Admin can switch off
   Invoices & bills, Faults & repairs, or Sites & locations. They disappear for everyone in that project,
   the Admin included. Nothing is deleted; switch them back on any time.

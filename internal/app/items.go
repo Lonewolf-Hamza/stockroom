@@ -36,6 +36,7 @@ type itemRow struct {
 	FaultDate      string            `json:"fault_date"`
 	AssignedTo     string            `json:"assigned_to"`
 	AssignedUserID *int64            `json:"assigned_user_id"`
+	EmployeeID     *int64            `json:"employee_id"`
 	PurchaseDate   string            `json:"purchase_date"`
 	WarrantyExpiry string            `json:"warranty_expiry"`
 	Archived       bool              `json:"archived"`
@@ -45,14 +46,14 @@ type itemRow struct {
 
 const itemCols = `i.id, COALESCE(i.sku,''), i.name, i.description, i.category_id, COALESCE(c.name,''), COALESCE(c.kind,'')='asset', COALESCE(c.kind,'stock'), i.unit, i.barcode,
   i.cost, i.price, i.reorder_level, i.custom, i.serial, i.brand, i.model, i.status, i.condition, i.fault, i.fault_date,
-  i.assigned_to, i.assigned_user_id, i.purchase_date, i.warranty_expiry, i.archived, i.created_at, i.updated_at`
+  i.assigned_to, i.assigned_user_id, i.employee_id, i.purchase_date, i.warranty_expiry, i.archived, i.created_at, i.updated_at`
 
 func scanItem(sc interface{ Scan(...any) error }, extra ...any) (*itemRow, error) {
 	it := &itemRow{}
 	var custom string
 	dest := []any{&it.ID, &it.SKU, &it.Name, &it.Description, &it.CategoryID, &it.Category, &it.IsAsset, &it.Kind, &it.Unit, &it.Barcode,
 		&it.Cost, &it.Price, &it.ReorderLevel, &custom, &it.Serial, &it.Brand, &it.Model, &it.Status, &it.Condition, &it.Fault, &it.FaultDate,
-		&it.AssignedTo, &it.AssignedUserID, &it.PurchaseDate, &it.WarrantyExpiry, &it.Archived, &it.CreatedAt, &it.UpdatedAt}
+		&it.AssignedTo, &it.AssignedUserID, &it.EmployeeID, &it.PurchaseDate, &it.WarrantyExpiry, &it.Archived, &it.CreatedAt, &it.UpdatedAt}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
 	}
@@ -107,7 +108,7 @@ func present(a *Access, it *itemRow, qty float64) itemOut {
 		o.Hidden = append(o.Hidden, "barcode")
 	}
 	if a.Hides("assigned_to") {
-		cp.AssignedTo, cp.AssignedUserID = "", nil
+		cp.AssignedTo, cp.AssignedUserID, cp.EmployeeID = "", nil, nil
 		o.Hidden = append(o.Hidden, "assigned_to")
 	}
 	if a.Hides("purchase") {
@@ -171,8 +172,36 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, a *Acce
 	args = append(args, a.ProjectID, qv.Get("archived") == "1")
 	if q := strings.TrimSpace(qv.Get("q")); q != "" {
 		like := "%" + q + "%"
-		where = append(where, "(i.name LIKE ? OR i.sku LIKE ? OR i.barcode LIKE ? OR i.serial LIKE ? OR i.brand LIKE ? OR i.model LIKE ? OR i.assigned_to LIKE ? OR i.description LIKE ? OR i.custom LIKE ?)")
+		// Also the category ("printer" finds every printer) and, for those who may see who has what,
+		// the holder's employee ID, phone and email ("John", "0300…", "john@…" finds all he has).
+		cond := "i.name LIKE ? OR i.sku LIKE ? OR i.barcode LIKE ? OR i.serial LIKE ? OR i.brand LIKE ? OR i.model LIKE ? OR i.description LIKE ? OR i.custom LIKE ? OR c.name LIKE ?"
 		args = append(args, like, like, like, like, like, like, like, like, like)
+		if !a.Hides("assigned_to") {
+			cond += " OR i.assigned_to LIKE ? OR i.employee_id IN (SELECT e.id FROM employees e WHERE e.project_id=? AND (e.name LIKE ? OR e.code LIKE ? OR e.phone LIKE ? OR e.email LIKE ?))"
+			args = append(args, like, a.ProjectID, like, like, like, like)
+			if d := digits(q); len(d) >= 4 && len(d) == len(strings.NewReplacer(" ", "", "-", "", "+", "", "(", "", ")", "").Replace(q)) {
+				// A phone number typed differently: 0300-1234567 finds 0300 1234567.
+				cond += " OR i.employee_id IN (SELECT e.id FROM employees e WHERE e.project_id=? AND REPLACE(REPLACE(REPLACE(e.phone,' ',''),'-',''),'+','') LIKE ?)"
+				args = append(args, a.ProjectID, "%"+d+"%")
+			}
+		}
+		where = append(where, "("+cond+")")
+	}
+	if !a.Hides("assigned_to") && !a.ownOnly() {
+		if v, _ := strconv.ParseInt(qv.Get("employee"), 10, 64); v > 0 {
+			where = append(where, "i.employee_id=?")
+			args = append(args, v)
+		}
+		if v, _ := strconv.ParseInt(qv.Get("user"), 10, 64); v > 0 {
+			where = append(where, "i.assigned_user_id=?")
+			args = append(args, v)
+		}
+		switch qv.Get("assigned") {
+		case "1": // given to someone
+			where = append(where, "COALESCE(c.kind,'')='asset' AND i.assigned_to<>''")
+		case "0": // nobody has it
+			where = append(where, "COALESCE(c.kind,'')='asset' AND i.assigned_to=''")
+		}
 	}
 	if cat, _ := strconv.ParseInt(qv.Get("category"), 10, 64); cat > 0 {
 		where = append(where, "i.category_id=?")
