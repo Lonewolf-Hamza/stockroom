@@ -1,0 +1,43 @@
+STOCKROOM: inventory for any business
+=====================================
+
+1. START IT
+   Windows: double-click Stockroom.exe.
+            If Windows says "Windows protected your PC", click "More info", then "Run anyway".
+   Mac:     double-click Stockroom.
+            If the Mac says it "cannot be opened", open System Settings > Privacy & Security,
+            scroll down and click "Open Anyway" next to Stockroom. (Only needed the first time.)
+   Linux:   run ./stockroom in a terminal.
+
+   A small window opens and stays open while Stockroom runs. Your browser opens Stockroom.
+   Close that window to stop Stockroom.
+
+2. FIRST TIME
+   The browser shows a "Welcome to Stockroom" page. Create the Owner account.
+   The Owner has full access and decides what everyone else can do.
+
+3. YOUR TEAM
+   Go to "Team & access" and add people. Each permission can be:
+     Yes             - they can do it
+     Needs approval  - they can ask, and it waits until the Owner approves it
+     No              - they can't
+   You can also limit someone to certain locations.
+
+   People on the same network (Wi-Fi) open the address shown in the Stockroom window,
+   for example http://192.168.1.20:8080, and sign in with what you gave them.
+   If they can't connect, allow Stockroom through the computer's firewall when asked.
+
+4. YOUR EXCEL SHEETS
+   Go to "Import from Excel", drop your .xlsx or .csv file, check the column matching, press Import.
+
+5. BACKUPS
+   Settings > Download backup. Your data lives in:
+     Windows: %AppData%\Stockroom
+     Mac:     ~/Library/Application Support/Stockroom
+     Linux:   ~/.config/Stockroom
+
+OPTIONS (advanced)
+   --addr 127.0.0.1:8080   only this computer can use it
+   --addr :9000            use port 9000
+   --data D:\Stockroom     keep the data in another folder
+   --no-browser            don't open a browser (for servers)
