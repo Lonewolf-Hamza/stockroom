@@ -1,0 +1,7 @@
+/dist/
+/stockroom
+/stockroom.exe
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
