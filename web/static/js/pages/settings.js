@@ -83,6 +83,8 @@ export async function renderAccount(page) {
   h('div', { class: 'grid3' }, field('Current password', cur), field('New password', pw, 'At least 8 characters.'), field('Repeat new password', pw2)),
   h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Change password'))));
 
+  page.append(await securityQuestionsCard());
+
   page.append(h('div', { class: 'card' },
     h('h2', null, 'Connecting other computers and phones'),
     h('p', null, 'Anyone on the same network can open Stockroom in their browser at:'),
@@ -90,4 +92,52 @@ export async function renderAccount(page) {
       ? 'This computer\'s network address (shown in the Stockroom window when it starts), e.g. http://192.168.1.20:8080'
       : location.origin),
     h('p', { class: 'muted small' }, `Stockroom ${state.version}`)));
+}
+
+const SUGGESTED_QUESTIONS = [
+  'What was the name of your first pet?',
+  'What was the name of your first school?',
+  'What is the first name of your best childhood friend?',
+  'What was your childhood nickname?',
+  'What street did you live on as a child?',
+  'What was the make of your first car or motorbike?',
+  'What was your first job?',
+  "What is your oldest cousin's first name?",
+];
+const OWN = '__own__';
+
+// Security questions: lets this person reset a forgotten password from the sign-in page.
+async function securityQuestionsCard() {
+  const { questions: current } = await api.get('/api/me/security');
+  const isSet = current.length === 3;
+  const rows = [0, 1, 2].map((i) => {
+    const pre = current[i] || SUGGESTED_QUESTIONS[i];
+    const known = SUGGESTED_QUESTIONS.includes(pre);
+    const own = h('input', { value: known ? '' : pre, placeholder: 'Type your own question', maxlength: 200, hidden: known });
+    const sel = h('select', { onchange: () => { own.hidden = sel.value !== OWN; if (!own.hidden) own.focus(); } },
+      SUGGESTED_QUESTIONS.map((q) => h('option', { value: q, selected: q === pre }, q)),
+      h('option', { value: OWN, selected: !known }, 'Write my own question…'));
+    const ans = h('input', { required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 200 });
+    const q = () => (sel.value === OWN ? own.value : sel.value);
+    return { q, ans, el: h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', null, `Question ${i + 1}`), sel, own), field('Answer', ans)) };
+  });
+  const pw = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
+  const status = h('div', { class: 'notice ' + (isSet ? 'info' : 'warn') }, icon(isSet ? 'check' : 'alert'),
+    h('span', null, isSet ? 'Your security questions are set. If you forget your password, use "Forgot your password?" on the sign-in page.'
+      : "You haven't set security questions yet. Without them, only the Admin can reset your password if you forget it."));
+  return h('form', { class: 'card form', onsubmit: async (e) => {
+    e.preventDefault();
+    try {
+      await api.put('/api/me/security', { password: pw.value, questions: rows.map((r) => ({ question: r.q(), answer: r.ans.value })) });
+      state.securitySet = true;
+      toast('Security questions saved.');
+      go('/account', { replace: true });
+    } catch (ex) { toast(ex.message, 'error'); }
+  } },
+  h('h2', null, 'Security questions'),
+  status,
+  h('p', { class: 'muted' }, 'Pick answers only you know and will remember. Capital letters and extra spaces don\'t matter.' + (isSet ? ' Saving replaces your current questions and answers.' : '')),
+  rows.map((r) => r.el),
+  h('div', { class: 'grid3' }, field('Current password', pw, 'To confirm it\'s you.')),
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, isSet ? 'Change security questions' : 'Save security questions')));
 }

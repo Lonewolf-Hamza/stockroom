@@ -87,10 +87,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", s.wrapPublic(s.handleSetup))
 	mux.HandleFunc("POST /api/login", s.wrapPublic(s.handleLogin))
 	mux.HandleFunc("POST /api/logout", s.wrapPublic(s.handleLogout))
+	mux.HandleFunc("POST /api/recover/questions", s.wrapPublic(s.handleRecoverQuestions))
+	mux.HandleFunc("POST /api/recover", s.wrapPublic(s.handleRecover))
 
 	// Signed in, not tied to a project
 	mux.HandleFunc("GET /api/me", s.auth(s.handleMe))
 	mux.HandleFunc("POST /api/me/password", s.auth(s.handleChangePassword))
+	mux.HandleFunc("GET /api/me/security", s.auth(s.handleGetSecurity))
+	mux.HandleFunc("PUT /api/me/security", s.auth(s.handleSaveSecurity))
 	mux.HandleFunc("GET /api/projects", s.auth(s.handleListProjects))
 	mux.HandleFunc("POST /api/projects", s.auth(s.handleCreateProject))
 	mux.HandleFunc("GET /api/users", s.auth(s.handleListUsers))

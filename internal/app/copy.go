@@ -32,7 +32,7 @@ func Backup(db *DB, path string) error {
 
 // Tables in an order where every row's references are copied before it.
 var copyTables = []string{"settings", "users", "projects", "project_members", "categories", "locations", "items", "stock",
-	"movements", "requests", "audit", "tickets", "contacts", "invoices", "invoice_lines"}
+	"movements", "requests", "audit", "tickets", "contacts", "invoices", "invoice_lines", "security_questions"}
 
 // CopyData copies everything (except sign-in sessions) from src into dst, which must be a new, empty
 // Stockroom database. Used for backups of a MySQL database and to move between SQLite and MySQL.

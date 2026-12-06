@@ -361,11 +361,22 @@ var mysqlSchema = []string{
   position INT NOT NULL DEFAULT 0,
   FOREIGN KEY(invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
   FOREIGN KEY(item_id) REFERENCES items(id))`,
+	mysqlSecurityQuestions,
 }
+
+const mysqlSecurityQuestions = `CREATE TABLE security_questions(
+  user_id BIGINT NOT NULL,
+  position INT NOT NULL,
+  question TEXT NOT NULL,
+  answer_hash VARCHAR(255) NOT NULL,
+  PRIMARY KEY(user_id, position),
+  FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)`
 
 // mysqlUpgrades[v] upgrades a MySQL database from version v to v+1. Every SQLite migration added
 // after the first MySQL release needs a matching entry here.
-var mysqlUpgrades = map[int][]string{}
+var mysqlUpgrades = map[int][]string{
+	2: {mysqlSecurityQuestions + ` ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`},
+}
 
 func migrateMySQL(db *DB) error {
 	if _, err := db.DB.Exec(`CREATE TABLE IF NOT EXISTS stockroom_schema(version INT NOT NULL) ENGINE=InnoDB`); err != nil {

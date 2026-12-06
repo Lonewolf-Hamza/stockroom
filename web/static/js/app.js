@@ -280,6 +280,7 @@ export async function loadMe() {
     state.me = r.user;
     state.projects = r.projects;
     state.version = r.version;
+    state.securitySet = r.security_set;
     return true;
   } catch {
     state.me = null;
@@ -293,6 +294,9 @@ export async function enterApp(to = '/') {
   await loadMe();
   if (to === '/' && state.projects.length === 1 && !isAdmin()) to = `/p/${state.projects[0].id}`;
   go(to, { replace: true });
+  if (state.me && !state.me.must_change_password && !state.securitySet) {
+    toast('Tip: set up security questions under My password, so you can reset it yourself if you forget it.', 'pending');
+  }
 }
 
 export async function refreshProjects() {

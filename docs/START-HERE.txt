@@ -58,6 +58,9 @@ MORE
    Settings (port, database, HTTPS) go in stockroom.conf in the data folder.
    It's created on first start with every setting explained.
 
-   Forgot the Admin password? On the Stockroom computer run:
+   Forgot your password? Click "Forgot your password?" on the sign-in page and
+   answer your security questions (set them up under My password beforehand).
+   No security questions? The Admin can set a new password under People.
+   Forgot the Admin password and no security questions? On the Stockroom computer run:
      stockroom-server.exe --reset-password YOUR-USERNAME   (Windows, from the server download)
      ./stockroom --reset-password YOUR-USERNAME            (Mac / Linux)
