@@ -1,15 +1,16 @@
 import { h, clear, icon, timeAgo, fmtDate, toast, emptyState, badge, promptDialog } from '../ui.js';
 import { api } from '../api.js';
-import { isOwner, refreshMeta } from '../app.js';
+import { isFull, refreshMeta, P, L } from '../app.js';
 
 const STATUS = { pending: ['Waiting', 'warn'], approved: ['Approved', 'ok'], rejected: ['Rejected', 'danger'], cancelled: ['Cancelled', 'gray'] };
 const ACTION = {
   'item.create': 'Add item', 'item.update': 'Edit item', 'item.delete': 'Delete item',
   'stock.receive': 'Receive', 'stock.issue': 'Take out', 'stock.transfer': 'Move', 'stock.adjust': 'Count correction', 'data.import': 'Import',
+  'asset.assign': 'Assign / status', 'invoice.issue': 'Issue invoice', 'invoice.void': 'Void invoice',
 };
 
 export async function render(page, _p, query) {
-  const owner = isOwner();
+  const owner = isFull();
   const tab = query.get('tab') || 'pending';
   const list = h('div');
   page.append(
@@ -17,14 +18,14 @@ export async function render(page, _p, query) {
       h('h1', null, owner ? 'Approvals' : 'My requests'),
       h('p', { class: 'muted' }, owner
         ? 'Changes your team asked for. Nothing happens to the stock until you approve.'
-        : 'Changes you asked for that need the Owner\'s approval.'))),
+        : 'Changes you asked for that need a manager\'s approval.'))),
     h('div', { class: 'tabs' },
-      [['pending', 'Waiting'], ['', 'All']].map(([k, l]) => h('a', { class: 'tab' + (tab === k || (k === '' && tab === 'all') ? ' active' : ''), href: '/approvals?tab=' + (k || 'all'), 'data-link': true }, l))),
+      [['pending', 'Waiting'], ['', 'All']].map(([k, l]) => h('a', { class: 'tab' + (tab === k || (k === '' && tab === 'all') ? ' active' : ''), href: L('/approvals?tab=' + (k || 'all')), 'data-link': true }, l))),
     list);
   await load();
 
   async function load() {
-    const { requests } = await api.get('/api/requests' + (tab === 'pending' ? '?status=pending' : ''));
+    const { requests } = await api.get(P('/requests' + (tab === 'pending' ? '?status=pending' : '')));
     clear(list);
     if (!requests.length) {
       list.append(emptyState('inbox', tab === 'pending' ? 'Nothing waiting' : 'No requests yet', tab === 'pending' && owner ? "When someone on your team makes a change that needs your OK, it shows up here." : null));
@@ -42,7 +43,7 @@ export async function render(page, _p, query) {
         if (note === null) return;
       }
       try {
-        await api.post(`/api/requests/${r.id}/${verb}`, { note });
+        await api.post(P(`/requests/${r.id}/${verb}`), { note });
         toast(verb === 'approve' ? 'Approved. The change has been made.' : verb === 'reject' ? 'Rejected.' : 'Request cancelled.');
         await refreshMeta();
         await load();
