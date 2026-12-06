@@ -2,18 +2,20 @@ STOCKROOM: inventory for any business
 =====================================
 
 1. START IT
-   Windows: double-click Stockroom.exe.
+   Windows: run Stockroom-...-windows-setup.exe, or open Stockroom.exe from this folder.
             If Windows says "Windows protected your PC", click "More info", then "Run anyway".
+            Stockroom opens in its own window and asks how you'll use it:
+              On this computer     - the inventory is kept on this PC
+              Connect to our company's Stockroom - type the server address your Admin gives you
+            Change it later with "Stockroom settings" in the Start menu.
    Mac:     double-click Stockroom.
             If the Mac says it "cannot be opened", open System Settings > Privacy & Security,
             scroll down and click "Open Anyway" next to Stockroom. (Only needed the first time.)
+            Your browser opens Stockroom; a small window stays open while it runs.
    Linux:   run ./stockroom in a terminal.
 
-   A small window opens and stays open while Stockroom runs. Your browser opens Stockroom.
-   Close that window to stop Stockroom.
-
 2. FIRST TIME
-   The browser shows a "Welcome to Stockroom" page. Create the Admin account and
+   Stockroom shows "Welcome to Stockroom". Create the Admin account and
    name your first project. The Admin sees every project and decides who can use them.
    More projects (other departments, branches or clients) can be added under "Projects".
 
@@ -26,8 +28,8 @@ STOCKROOM: inventory for any business
    You can also limit what they see: certain sites, certain equipment types,
    hidden fields (like prices or serial numbers), or only the equipment assigned to them.
 
-   People on the same network (Wi-Fi) open the address shown in the Stockroom window,
-   for example http://192.168.1.20:8080, and sign in with what you gave them.
+   People on the same network use the address shown (for example 192.168.1.20:8080):
+   in their Stockroom app ("Connect to our company's Stockroom"), or in any web browser.
    If they can't connect, allow Stockroom through the computer's firewall when asked.
 
 4. YOUR EXCEL SHEETS
@@ -41,7 +43,8 @@ STOCKROOM: inventory for any business
      Linux:   ~/.config/Stockroom
 
 6. ON A SERVER (starts by itself, no window needed)
-   Windows: put this folder at C:\Stockroom, then double-click install-service.bat.
+   Windows: download Stockroom-...-windows-server.zip, unzip it to C:\Stockroom,
+            then double-click install-service.bat.
    Linux:   sudo ./install.sh
    The data then lives in C:\ProgramData\Stockroom or /var/lib/stockroom.
 
@@ -56,4 +59,5 @@ MORE
    It's created on first start with every setting explained.
 
    Forgot the Admin password? On the Stockroom computer run:
-     Stockroom --reset-password YOUR-USERNAME
+     stockroom-server.exe --reset-password YOUR-USERNAME   (Windows, from the server download)
+     ./stockroom --reset-password YOUR-USERNAME            (Mac / Linux)

@@ -15,8 +15,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
       - run: scripts/build.sh "${GITHUB_REF_NAME}"
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/*.exe
           generate_release_notes: true

@@ -83,10 +83,10 @@ If you've been using the built-in file and want to move:
 2. Stop Stockroom (close its window, or stop the service).
 3. From the Stockroom folder, run:
    ```
-   Stockroom.exe --data C:\ProgramData\Stockroom --copy-to "mysql://stockroom:PASSWORD@127.0.0.1:3306/stockroom"
+   stockroom-server.exe --data C:\ProgramData\Stockroom --copy-to "mysql://stockroom:PASSWORD@127.0.0.1:3306/stockroom"
    ```
    (Linux: `sudo -u stockroom /opt/stockroom/stockroom --data /var/lib/stockroom --copy-to "mysql://…"`.
-   For a Stockroom started by double-clicking, leave out `--data`.)
+   For the Windows app, leave out `--data`. `stockroom-server.exe` is in the Windows server download.)
 4. Add the `DB=` line to `stockroom.conf` (step 3) and start Stockroom.
 
 Everything is copied: projects, items, history, invoices, people and the activity log. Everyone has to

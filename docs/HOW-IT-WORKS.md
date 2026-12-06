@@ -1,14 +1,15 @@
 # How Stockroom works
 
-Stockroom is inventory software that you run yourself. It's a single program: start it on one computer
-(or a server), and everyone else uses it in their web browser. Nothing needs to be installed on their
-computers, and nothing is sent to the internet.
+Stockroom is inventory software that you run yourself, and nothing is sent to the internet. On Windows
+it's an app you install that opens in its own window. Use it on one PC by itself, or keep the inventory
+on an office server and have everyone's app connect to it. Phones, tablets and Macs can use the same
+inventory from a web browser.
 
 ```
    People's computers and phones                 The Stockroom computer / server
   ┌───────────────────────────────┐            ┌─────────────────────────────────────┐
-  │  Chrome, Edge, Safari, Firefox │ ── network ─▶│  Stockroom program                  │
-  │  http://192.168.1.20:8080      │◀────────────│    serves the screens, checks         │
+  │  Stockroom app (Windows)       │ ── network ─▶│  Stockroom program                  │
+  │  or any browser: 192.168.1.20  │◀────────────│    serves the screens, checks         │
   └───────────────────────────────┘            │    passwords and permissions          │
                                                │         │                            │
                                                │         ▼                            │
@@ -17,13 +18,17 @@ computers, and nothing is sent to the internet.
                                                └─────────────────────────────────────┘
 ```
 
-- **One program.** `Stockroom.exe` on Windows, `Stockroom` on Mac, `stockroom` on Linux. No other
-  software is needed: the web screens and the database engine are built into it.
+- **One program.** It's the same software in two forms. The **Windows app** (`Stockroom.exe`, installed
+  with `…-windows-setup.exe`) has its own window. The **server** (`stockroom-server.exe`, or `stockroom` on
+  Linux) runs in the background with no window. No other software is needed: the screens and the database
+  engine are built in.
+- **On its own, or connected.** When the app first opens, it asks whether to keep the inventory on this
+  PC or connect to your company's Stockroom server.
 - **Data lives in one place.** By default everything is in a single file, `stockroom.db`, in the data
   folder. A business that already runs a MySQL or MariaDB server can keep the data there instead (see
   [DATABASE.md](DATABASE.md)).
-- **Other people connect over the network** by opening the address the program shows, such as
-  `http://192.168.1.20:8080`. They sign in with the username and password the Admin gave them.
+- **Other people connect over the network**: in their Stockroom app, or by opening the address, such as
+  `http://192.168.1.20:8080`, in a browser. They sign in with the username and password the Admin gave them.
 - **It runs as long as the program runs.** On a laptop it runs while its window is open. On a server
   it's installed as a service, so it starts by itself with the server (see [SERVER.md](SERVER.md)).
 
@@ -99,7 +104,7 @@ sees the log across all projects, including sign-ins and changes to people and a
 
 | | Windows | Mac | Linux |
 |---|---|---|---|
-| Normal use (double-click) | `%AppData%\Stockroom` | `~/Library/Application Support/Stockroom` | `~/.config/Stockroom` |
+| The app, or started by hand | `%AppData%\Stockroom` | `~/Library/Application Support/Stockroom` | `~/.config/Stockroom` |
 | Installed as a service | `C:\ProgramData\Stockroom` | – | `/var/lib/stockroom` |
 
 The data folder holds:
@@ -110,6 +115,7 @@ The data folder holds:
 | `stockroom.conf` | Settings: port, database, HTTPS. Created with explanations on first start. |
 | `setup-link.txt` | The one-time link to create the Admin account. Removed once the Admin exists. |
 | `stockroom.log` | What the Windows service printed (service only). |
+| `desktop.json`, `window\` | The app's choice (this computer or which server) and its saved sign-in. |
 
 ## Security in short
 

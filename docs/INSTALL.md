@@ -1,58 +1,67 @@
 # Installing Stockroom
 
+## Windows: install the app
+
+1. Download **`Stockroom-vX.Y.Z-windows-setup.exe`** from the Releases page and run it.
+   If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the app
+   isn't code-signed yet).
+2. Click **Next** and **Install**. No administrator rights are needed. Stockroom gets a desktop icon,
+   a Start-menu entry, and an entry in **Settings → Apps** for uninstalling.
+3. Open **Stockroom**. It opens in its own window, like any other program, and asks how you'll use it:
+
+   | Choice | When |
+   |---|---|
+   | **On this computer** | One PC, or trying it out. The inventory is kept on this PC and works without internet or a server. Tick **Let others on our network use it too** to let colleagues connect while it's open. |
+   | **Connect to our company's Stockroom** | Your company runs Stockroom on a server ([SERVER.md](SERVER.md)). Type the address your Admin gives you, such as `192.168.1.20:8080`. Then sign in with your username and password. |
+
+   To change this later, open **Stockroom settings** from the Start menu.
+4. **First time on this computer:** Stockroom goes straight to creating the **Admin** account. Create it and
+   name your first project. Keep the Admin password safe: it's the only account that can add people and
+   projects.
+
+You stay signed in for 30 days, so the app opens straight to your inventory.
+
+**The usual setup for an office:** install the server version on one always-on machine ([SERVER.md](SERVER.md)).
+Then install the app on each person's PC and choose **Connect to our company's Stockroom**. Phones and
+tablets, and anyone without the app, can open the same address in a web browser.
+
+The app uses Microsoft Edge WebView2, which is part of Windows 10 and 11. On the rare PC without it,
+Stockroom says so and opens in the web browser instead.
+
 ## What you need
 
 | | Needed? |
 |---|---|
-| A computer to run it on (Windows 10/11 or Server 2016+, macOS 12+, or 64-bit Linux) | Yes. Any ordinary PC is enough; it uses very little memory. |
-| A web browser for each person (Chrome, Edge, Firefox or Safari) | Yes, and they already have one. |
+| Windows 10/11 or Server 2016+, macOS 12+, or 64-bit Linux | Yes. Any ordinary PC is enough; it uses very little memory. |
 | Go, Node, Java, .NET, a web server or a database | **No.** Everything is built into the one program. |
 | MySQL 8.0.13+ or MariaDB 10.2+ | Only if you choose to keep the data there. See [DATABASE.md](DATABASE.md). |
 | An internet connection | No. Only to download Stockroom. |
 
-## 1. Download
+## All downloads
 
-From the Releases page, download the zip for the computer that will run Stockroom:
-
-| Computer | File |
+| For | File |
 |---|---|
-| Windows | `Stockroom-vX.Y.Z-windows.zip` |
+| **Windows PCs: the app** | `Stockroom-vX.Y.Z-windows-setup.exe` (or `-windows.zip` to run it without installing) |
+| **Windows server**: runs in the background as a service | `Stockroom-vX.Y.Z-windows-server.zip` |
 | Mac with Apple chip (M1, M2…) | `Stockroom-vX.Y.Z-mac-apple-silicon.zip` |
 | Older Intel Mac | `Stockroom-vX.Y.Z-mac-intel.zip` |
 | Linux PC or server | `Stockroom-vX.Y.Z-linux-x64.zip` |
 | Raspberry Pi 4/5 or ARM server | `Stockroom-vX.Y.Z-linux-arm64.zip` |
 
-Unzip it. Each zip contains the program, `START-HERE.txt`, these guides, and (Windows and Linux) the
-files to install it as a service.
+## Mac and Linux
 
-## 2. Start it
+- **Mac:** unzip and double-click `Stockroom`. The first time, macOS may say it "cannot be opened". Open
+  **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. Stockroom opens in your
+  browser, and a small window stays open while it runs.
+- **Linux:** run `./stockroom` in a terminal, or install it as a service ([SERVER.md](SERVER.md)).
 
-There are two ways to run Stockroom:
+If the browser doesn't open (on a server, say), the first-time setup link is printed in the window and
+saved in `setup-link.txt` in the data folder. It works once.
 
-- **On a normal computer, by hand.** Fine for trying it out or a small office. It runs while its window is open.
-- **On a server, as a service.** It starts by itself with the server and keeps running when nobody's signed in. See [SERVER.md](SERVER.md).
+## Letting others connect
 
-To start it by hand:
-
-- **Windows:** double-click `Stockroom.exe`. If you see "Windows protected your PC", click **More info**, then **Run anyway**.
-- **Mac:** double-click `Stockroom`. The first time, macOS may say it "cannot be opened". Open
-  **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
-- **Linux:** in a terminal, run `./stockroom`.
-
-A window opens showing the addresses, and your browser opens Stockroom.
-
-## 3. First-time setup
-
-The browser shows **Welcome to Stockroom**. Create the **Admin** account and name your first project.
-Keep the Admin password safe: it's the only account that can add people and projects.
-
-If the browser didn't open (on a server, say), the setup link is printed in the window and saved in
-`setup-link.txt` in the data folder. It works once.
-
-## 4. Let others connect
-
-The window lists the address for other computers, for example `http://192.168.1.20:8080`. People on
-the same network open it in their browser.
+Others use the address shown (for example `http://192.168.1.20:8080`): in the Stockroom app under
+**Connect to our company's Stockroom**, or in any web browser.
 
 If they can't connect:
 
@@ -78,7 +87,8 @@ settings can also be given as command-line options or environment variables, whi
 | – | `--data D:\Stockroom` | `STOCKROOM_DATA` | Use another data folder. |
 | – | `--no-browser` | `STOCKROOM_NO_BROWSER=1` | Don't open a browser on start. |
 
-One-off commands (they do their job and exit):
+One-off commands (they do their job and exit). On Windows, run them with `stockroom-server.exe` from the
+server download in a Command Prompt. The app (`Stockroom.exe`) has no console to show their output.
 
 | Command | What it does |
 |---|---|
@@ -90,9 +100,10 @@ One-off commands (they do their job and exit):
 
 ## Updating to a new version
 
-1. Download the new zip.
-2. Stop Stockroom: close its window, or stop the service (see [SERVER.md](SERVER.md#updating)).
-3. Replace the program file with the new one. Leave the data folder alone.
-4. Start it again. The database is upgraded automatically on first start.
+- **Windows app:** run the new `…-windows-setup.exe`. It closes Stockroom, updates it, and keeps your data.
+- **Server:** see [SERVER.md](SERVER.md#updating).
+- **Mac / Linux by hand:** close Stockroom, replace the program file with the new one, start it again.
+
+The database is upgraded automatically on first start.
 
 Your data is never inside the program folder, so replacing the program is safe. Take a backup first anyway.

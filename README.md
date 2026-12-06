@@ -3,9 +3,9 @@
 Inventory software for any business: shops, warehouses, workshops, clinics, offices.
 It replaces the Excel sheets people use to track stock today.
 
-One small program runs on **Mac, Windows and Linux**. Start it on one computer and everyone
-on the same network uses it from their browser, on a computer, tablet or phone. Nothing else needs
-to be installed. On a server it runs as a Windows service or a Linux systemd service, keeping its data
+On **Windows** it's an app you install, which opens in its own window. Use it on its own on one PC,
+or connect everyone's app to the company's Stockroom server. Macs, phones and tablets use the same
+inventory in a browser. It also runs on **Mac and Linux**, and nothing else needs to be installed. On a server it runs as a Windows service or a Linux systemd service, keeping its data
 in its built-in database or in MySQL / MariaDB.
 
 ## Guides
@@ -43,11 +43,12 @@ in its built-in database or in MySQL / MariaDB.
 ## Download and run
 
 Download the zip for your computer from the [Releases](../../releases) page, unzip it,
-and read `START-HERE.txt`. In short: double-click the program, and your browser opens to create the Admin account.
+and read `START-HERE.txt`. On Windows, run the setup file and open Stockroom from the Start menu.
 
 | Computer | Download |
 |---|---|
-| Windows | `Stockroom-…-windows.zip` |
+| Windows PC (the app) | `Stockroom-…-windows-setup.exe` |
+| Windows server (background service) | `Stockroom-…-windows-server.zip` |
 | Mac (M1/M2/M3/M4) | `Stockroom-…-mac-apple-silicon.zip` |
 | Mac (Intel) | `Stockroom-…-mac-intel.zip` |
 | Linux | `Stockroom-…-linux-x64.zip` or `…-linux-arm64.zip` (Raspberry Pi) |
@@ -56,7 +57,7 @@ The builds aren't code-signed yet, so Windows and macOS warn the first time. `ST
 
 ## Run on a server
 
-- **Windows:** unzip to `C:\Stockroom` and double-click `install-service.bat`.
+- **Windows:** unzip `…-windows-server.zip` to `C:\Stockroom` and double-click `install-service.bat`.
 - **Linux:** unzip and run `sudo ./install.sh`.
 - **Docker:** `docker compose up -d`, then `docker compose logs stockroom` for the setup link.
 
@@ -78,6 +79,8 @@ Pushing a tag like `v0.1.0` makes GitHub Actions build every platform and publis
 ```
 main.go                    start-up: settings, database, HTTPS, backup/copy commands
 service_windows.go         running as a Windows service
+desktop.go, window_*.go    the Windows app: its own window, "this computer" or "company server"
+desktop/                   the app's welcome screen, icon and installer (NSIS)
 deploy/                    Linux systemd unit and installer, Windows service scripts
 internal/app/db.go         SQLite schema and migrations
 internal/app/store.go      MySQL/MariaDB: connection, schema, SQL translation
