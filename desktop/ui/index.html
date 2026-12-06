@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stockroom</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.svg" alt="" width="56" height="56">
+    <h1>Welcome to Stockroom</h1>
+    <p class="muted">How will you use Stockroom on this computer? You can change this later from <b>Stockroom settings</b> in the Start menu.</p>
+  </header>
+
+  <div id="problem" class="problem" hidden></div>
+
+  <section class="choices">
+    <form id="local" class="choice">
+      <div class="choice-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      </div>
+      <h2>On this computer</h2>
+      <p class="muted">The inventory is kept on this PC. Works on its own, with no internet or server needed.</p>
+      <label class="check"><input type="checkbox" id="share"> Let others on our network use it too <span class="muted">(while Stockroom is open here)</span></label>
+      <div class="error" hidden></div>
+      <button type="submit" class="primary">Start</button>
+      <p class="current" id="cur-local" hidden>You're using this now.</p>
+    </form>
+
+    <form id="remote" class="choice">
+      <div class="choice-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01"/></svg>
+      </div>
+      <h2>Connect to our company's Stockroom</h2>
+      <p class="muted">Use the inventory your company keeps on its server. Your Admin gives you the address and your sign-in.</p>
+      <label for="server" class="label">Server address</label>
+      <input id="server" autocomplete="off" spellcheck="false" placeholder="e.g. 192.168.1.20:8080">
+      <div class="error" hidden></div>
+      <button type="submit" class="primary">Connect</button>
+      <p class="current" id="cur-remote" hidden>You're connected to this now.</p>
+    </form>
+  </section>
+
+  <section id="shared" class="shared" hidden>
+    <h2>Stockroom is shared on your network</h2>
+    <p class="muted">Others can open one of these addresses in their browser, or type it into their own Stockroom app under "Connect to our company's Stockroom":</p>
+    <ul id="share-urls"></ul>
+    <button id="continue" class="primary">Continue</button>
+  </section>
+
+  <footer class="muted" id="foot"></footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

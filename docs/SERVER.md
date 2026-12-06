@@ -17,7 +17,7 @@ with the server and everyone on the network can use it.
 
 ## Windows Server / Windows 10–11
 
-1. **Put the program somewhere permanent.** Unzip `Stockroom-…-windows.zip` to `C:\Stockroom`, not to
+1. **Put the program somewhere permanent.** Unzip `Stockroom-…-windows-server.zip` to `C:\Stockroom`, not to
    Downloads or the Desktop. The service runs the program from wherever it is.
 2. **Install the service.** Double-click `install-service.bat` and click **Yes** when Windows asks for
    administrator rights. It:
@@ -25,12 +25,14 @@ with the server and everyone on the network can use it.
    - opens the port in Windows Firewall,
    - starts it.
 
-   Instead of the .bat, you can run `Stockroom.exe --install-service` in a Command Prompt opened with
+   Instead of the .bat, you can run `stockroom-server.exe --install-service` in a Command Prompt opened with
    **Run as administrator**.
 3. **Create the Admin account.** Open the link in `C:\ProgramData\Stockroom\setup-link.txt` in a
    browser on the server. From another computer, use the same link with `localhost` replaced by the
    server's address.
-4. **Done.** Everyone opens `http://<server-address>:8080/`.
+4. **Done.** On each person's PC, install the Stockroom app (`…-windows-setup.exe`), choose
+   **Connect to our company's Stockroom** and type `<server-address>:8080`. Phones, tablets and Macs
+   can open `http://<server-address>:8080/` in a browser.
 
 **Day to day**
 
@@ -158,7 +160,7 @@ server {
 
    *Windows:* in **Task Scheduler**, create a daily task that runs as SYSTEM:
    ```
-   Program:   C:\Stockroom\Stockroom.exe
+   Program:   C:\Stockroom\stockroom-server.exe
    Arguments: --data C:\ProgramData\Stockroom --backup "D:\Backups\stockroom-{date}.db"
    ```
    *Linux:* `sudo crontab -u stockroom -e` and add:
@@ -185,7 +187,7 @@ server {
 1. Take a backup.
 2. Stop the service: `sc stop Stockroom` (Windows) or `sudo systemctl stop stockroom` (Linux).
 3. Replace the program:
-   - *Windows:* copy the new `Stockroom.exe` over `C:\Stockroom\Stockroom.exe`.
+   - *Windows:* copy the new `stockroom-server.exe` over `C:\Stockroom\stockroom-server.exe`.
    - *Linux:* unzip the new version and run `sudo ./install.sh` from it. It replaces the program and keeps the data.
 4. Start the service again: `sc start Stockroom`. On Linux, the installer starts it.
 
@@ -198,5 +200,5 @@ server {
 | Others can't open it, but it works on the server | Firewall (port allowed?), right address, same network/VPN. Is `ADDR` set to `127.0.0.1:…`? That means "this computer only". |
 | The service starts and stops at once | Windows: read `C:\ProgramData\Stockroom\stockroom.log`. Linux: `journalctl -u stockroom -n 50`. It's usually a wrong `DB=` password or host, or the port already being in use. |
 | "Address already in use" | Another program uses the port. Pick another one with `ADDR=:8090`. |
-| Forgot a password | The Admin resets it under **People**. For the Admin's own password, on the server run `Stockroom.exe --data C:\ProgramData\Stockroom --reset-password admin-username` (Linux: `sudo -u stockroom /opt/stockroom/stockroom --data /var/lib/stockroom --reset-password admin-username`). It prints a temporary password, and they choose their own at next sign-in. |
+| Forgot a password | The Admin resets it under **People**. For the Admin's own password, on the server run `stockroom-server.exe --data C:\ProgramData\Stockroom --reset-password admin-username` (Linux: `sudo -u stockroom /opt/stockroom/stockroom --data /var/lib/stockroom --reset-password admin-username`). It prints a temporary password, and they choose their own at next sign-in. |
 | Slow on a big network | Use a wired connection for the server, and keep it on the same site as most users. |

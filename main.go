@@ -111,7 +111,12 @@ func main() {
 	installSvc := flag.Bool("install-service", false, "Windows: install Stockroom as a service that starts with the computer")
 	uninstallSvc := flag.Bool("uninstall-service", false, "Windows: remove the Stockroom service (data is kept)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	desktop := flag.Bool("desktop", edition == "desktop", "open Stockroom in its own window (the Windows app)")
+	choose := flag.Bool("choose", false, "desktop app: show the start screen to switch between this computer and a company server")
 	flag.Parse()
+	if edition == "desktop" {
+		interactive = false // no console window: errors are shown in a message box
+	}
 	if *showVersion {
 		fmt.Println("Stockroom", version)
 		return
@@ -130,6 +135,11 @@ func main() {
 			fatal("%v", err)
 		}
 		fmt.Println("\n  The Stockroom service was removed. Your data is still in", *dataDir)
+		return
+	}
+	oneOff := *installSvc || *backupTo != "" || *copyTo != "" || *resetPw != ""
+	if *desktop && !oneOff && !isService() {
+		runDesktop(*dataDir, *choose)
 		return
 	}
 	if *installSvc {
@@ -418,6 +428,10 @@ func randomHex(n int) string {
 }
 
 func fatal(format string, a ...any) {
+	if edition == "desktop" {
+		messageBox(fmt.Sprintf(format, a...), true)
+		os.Exit(1)
+	}
 	fmt.Fprintf(os.Stderr, "\n  "+format+"\n\n", a...)
 	if runtime.GOOS == "windows" && interactive {
 		fmt.Fprintln(os.Stderr, "  Press Enter to close.")

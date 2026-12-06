@@ -6,6 +6,6 @@ if errorlevel 1 (
   exit /b
 )
 cd /d "%~dp0"
-Stockroom.exe --uninstall-service
+stockroom-server.exe --uninstall-service
 echo.
 pause

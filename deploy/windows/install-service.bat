@@ -16,6 +16,6 @@ echo %~dp0 | findstr /i "\\Downloads\\ \\Desktop\\ \\Temp\\" >nul && (
   pause
   exit /b 1
 )
-Stockroom.exe --install-service
+stockroom-server.exe --install-service
 echo.
 pause
