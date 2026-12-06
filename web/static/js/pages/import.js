@@ -9,7 +9,7 @@ export async function render(page) {
   page.append(
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Import from Excel'), h('p', { class: 'muted' }, 'Bring in the workbook you use today. Nothing changes until you press Import.')),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => download(P('/import/template.xlsx')) }, icon('download'), 'Download a template'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => download(P('/import/template.xlsx')) }, icon('download'), 'Sample template'))),
     body);
   stepUpload(body);
 }
@@ -22,27 +22,56 @@ function stepUpload(body) {
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) preview(body, f); });
-  body.append(h('div', { class: 'card' }, drop,
+  body.append(sampleCard(), h('div', { class: 'card' }, drop,
     h('ul', { class: 'tips muted small' },
       h('li', null, 'Every sheet is read. Each sheet becomes a category (Laptops, Switches…) and its extra columns become that category\'s fields.'),
-      h('li', null, 'Title rows above the column names are skipped. Column names like Asset ID, Serial No., Site, Department, Status and Assigned To are matched for you.'),
+      h('li', null, 'Title rows above the headings are skipped. If the wrong row is taken as the headings, you can choose the right one in the next step, and say what each column is.'),
       h('li', null, 'Re-importing the same file updates what\'s there (matched by Asset ID / code, or serial) instead of adding duplicates.'))));
 }
 
-async function preview(body, file) {
+// How to lay out a sheet, with a small picture of one and the sample workbook to download.
+function sampleCard() {
+  const cols = ['Code', 'Name', 'Site', 'Location', 'Quantity', 'Unit', 'Cost'];
+  const rows = [['GLV-M', 'Nitrile gloves, medium', 'Head Office', 'Store room', '120', 'box', '4.50'], ['BLT-10', 'Hex bolt M10 x 50', 'Head Office', 'Store room', '850', 'pcs', '0.12']];
+  return h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h2', null, 'How to arrange your sheet'),
+      h('button', { class: 'btn primary', onclick: () => download(P('/import/template.xlsx')) }, icon('download'), 'Download the sample template')),
+    h('p', { class: 'muted' }, 'One sheet per category (its name becomes the category). Headings in the first row, then one item per row:'),
+    h('div', { class: 'scroll-x' }, h('table', { class: 'table small sample' },
+      h('thead', null, h('tr', null, h('th', { class: 'muted' }, ''), cols.map((c) => h('th', null, c)))),
+      h('tbody', null,
+        h('tr', null, h('td', { class: 'muted' }, '1'), cols.map((c) => h('td', { class: 'strong' }, c))),
+        rows.map((r, i) => h('tr', null, h('td', { class: 'muted' }, String(i + 2)), r.map((c) => h('td', null, c))))))),
+    h('p', { class: 'muted small' }, 'The sample has step-by-step instructions, a stock sheet and an equipment sheet to copy, notes on every heading, drop-down lists for Status and Condition, and a guide to every column name Stockroom recognises.'));
+}
+
+// headerRows: the heading row chosen for each sheet; keep: what was chosen before, to carry over.
+async function preview(body, file, headerRows = {}, keep = null) {
   clear(body).append(h('div', { class: 'card center pad' }, 'Reading ', file.name, '…'));
   const fd = new FormData();
   fd.append('file', file);
+  if (Object.keys(headerRows).length) fd.append('header_rows', JSON.stringify(headerRows));
   let p;
   try { p = await api.upload(P('/import/preview'), fd); } catch (e) { toast(e.message, 'error'); return stepUpload(body); }
-  stepSheets(body, file, p);
+  stepSheets(body, file, p, headerRows, keep);
 }
 
-function stepSheets(body, file, p) {
+function stepSheets(body, file, p, headerRows, keep) {
   clear(body);
   const opts = [['', "Don't import"], ...p.fields.map((f) => [f.key, f.label + (f.asset ? ' (equipment)' : '')]), ['custom', 'Extra field (keep as a column)']];
   const existing = new Map(state.meta.categories.map((c) => [c.name.toLowerCase(), c]));
-  const sheets = p.sheets.map((s) => ({ ...s, on: s.likely !== false, category: s.name, mapping: [...s.mapping] }));
+  const sheets = p.sheets.map((s) => {
+    const was = keep?.get(s.name);
+    const sameHeads = was && was.header_row === s.header_row;
+    return { ...s, on: was ? was.on : s.likely !== false, category: was ? was.category : s.name, kind: was ? was.kind : s.kind,
+      mapping: sameHeads ? [...was.mapping] : [...s.mapping], open: was ? was.open : p.sheets.length <= 4 || s.likely !== false };
+  });
+  // Re-read the file with a different heading row for one sheet, keeping everything else as it is.
+  // Choosing the headings means they want that sheet, so it's ticked.
+  const chooseHeaderRow = (s, row) => {
+    const keepNow = new Map(sheets.map((x) => [x.name, x.name === s.name ? { ...x, on: true, open: true } : x]));
+    preview(body, file, { ...headerRows, [s.name]: row }, keepNow);
+  };
   const update = h('input', { type: 'checkbox', checked: true });
   const summary = h('div', { class: 'muted' });
   const btn = h('button', { class: 'btn primary', type: 'button' }, 'Import');
@@ -71,7 +100,28 @@ function stepSheets(body, file, p) {
         selects.push(sel);
         return h('tr', null, h('td', { class: 'strong' }, hd), h('td', { class: 'muted small ellipsis' }, sample(i) || '–'), h('td', null, sel));
       })));
-    const details = h('details', null, h('summary', null, 'Columns and first rows'), mapTable,
+    // Which row has the headings: each of the first rows, shown with what's in it.
+    const rowLabel = (r, i) => {
+      const txt = r.filter((c) => c).join(' · ');
+      return `Row ${i + 1}: ${txt.length > 90 ? txt.slice(0, 90) + '…' : txt || '(empty)'}`;
+    };
+    const headSel = select(s.top.map((r, i) => [String(i), rowLabel(r, i)]), String(s.header_row),
+      { 'aria-label': 'Row with the headings', onchange: (e) => chooseHeaderRow(s, Number(e.target.value)) });
+    const missingIdent = () => !s.mapping.some((m) => ['name', 'sku', 'serial', 'brand', 'model'].includes(m));
+    const warn = h('div');
+    const drawWarn = () => clear(warn).append(missingIdent()
+      ? h('div', { class: 'notice warn' }, icon('alert'), h('span', null, 'Choose which column has the item name, code, serial or model. If the headings look wrong, pick the right row above.'))
+      : null);
+    drawWarn();
+    selects.forEach((sel) => sel.addEventListener('change', drawWarn));
+    const details = h('details', { open: s.open, ontoggle: (e) => { s.open = e.target.open; } }, h('summary', null, 'Headings and columns'),
+      h('div', { class: 'field' }, h('label', null, 'Which row has the headings?'), headSel,
+        h('div', { class: 'hint' }, 'Usually the row with names like Item, Code, Quantity. Rows above it are skipped.')),
+      s.rows.length ? null : h('div', { class: 'notice warn' }, icon('alert'), h('span', null, 'There are no items under this row. Pick the row that has the headings.')),
+      h('h3', null, 'What is each column?'),
+      h('p', { class: 'muted small' }, 'Stockroom guessed from the headings. Change any that are wrong, or choose "Don\'t import" to leave a column out.'),
+      warn, mapTable,
+      h('h3', null, 'First rows'),
       h('div', { class: 'scroll-x' }, h('table', { class: 'table small' },
         h('thead', null, h('tr', null, s.headers.map((x) => h('th', null, x)))),
         h('tbody', null, s.rows.slice(0, 5).map((r) => h('tr', null, r.map((c) => h('td', null, c))))))));
@@ -85,7 +135,7 @@ function stepSheets(body, file, p) {
       h('div', { class: 'sheet-head' },
         h('label', { class: 'check strong' }, on, ' ', s.name),
         h('span', { class: 'muted small' }, `${fmtQty(s.rows.length)} rows` + (s.skipped ? ` · ${s.skipped} empty placeholder rows left out` : '')),
-        s.likely === false ? badge("doesn't look like a list of items", 'warn') : null),
+        s.likely === false ? badge("doesn't look like a list of items: check which row has the headings", 'warn') : null),
       h('div', { class: 'sheet-opts' }, h('label', { class: 'small muted' }, 'Category'), name, ex, kind),
       details);
     return card;
@@ -126,7 +176,7 @@ function stepSheets(body, file, p) {
   body.append(
     h('div', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', null, `${file.name}: ${sheets.length} sheet${sheets.length > 1 ? 's' : ''} found`)),
-      h('p', { class: 'muted small' }, 'Untick sheets you don\'t want, such as summaries or notes. Open "Columns" to change how a column is read.')),
+      h('p', { class: 'muted small' }, 'Untick sheets you don\'t want, such as summaries or notes. Under "Headings and columns" you can choose the row with the headings and what each column is.')),
     list,
     h('div', { class: 'card' },
       h('label', { class: 'check' }, update, ' Update items that already exist (matched by Asset ID / code, or serial number)'),

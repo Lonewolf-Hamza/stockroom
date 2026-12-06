@@ -82,13 +82,15 @@ func isComputed(header string) bool {
 }
 
 type sheetPreview struct {
-	Name    string     `json:"name"`
-	Headers []string   `json:"headers"`
-	Rows    [][]string `json:"rows"`
-	Mapping []string   `json:"mapping"` // "" = skip, "custom" = keep as custom field, else a field key
-	Kind    string     `json:"kind"`    // suggested: asset or stock
-	Skipped int        `json:"skipped"` // rows left out because they only had a code (placeholders)
-	Likely  bool       `json:"likely"`  // looks like an inventory list (not a dashboard or notes)
+	Name      string     `json:"name"`
+	HeaderRow int        `json:"header_row"` // which row (0-based) holds the column names
+	Top       [][]string `json:"top"`        // the first rows as they are, to choose the header row from
+	Headers   []string   `json:"headers"`
+	Rows      [][]string `json:"rows"`
+	Mapping   []string   `json:"mapping"` // "" = skip, "custom" = keep as custom field, else a field key
+	Kind      string     `json:"kind"`    // suggested: asset or stock
+	Skipped   int        `json:"skipped"` // rows left out because they only had a code (placeholders)
+	Likely    bool       `json:"likely"`  // looks like an inventory list (not a dashboard or notes)
 }
 
 func (s *Server) handleImportPreview(w http.ResponseWriter, r *http.Request, a *Access) error {
@@ -106,6 +108,13 @@ func (s *Server) handleImportPreview(w http.ResponseWriter, r *http.Request, a *
 	data, err := io.ReadAll(f)
 	if err != nil {
 		return err
+	}
+	// The person can say which row has the column names, per sheet: {"Laptops": 2}.
+	headerRows := map[string]int{}
+	if v := r.FormValue("header_rows"); v != "" {
+		if err := json.Unmarshal([]byte(v), &headerRows); err != nil {
+			return bad("The heading rows could not be read.")
+		}
 	}
 	name := strings.ToLower(hdr.Filename)
 	grids := map[string][][]string{}
@@ -140,7 +149,14 @@ func (s *Server) handleImportPreview(w http.ResponseWriter, r *http.Request, a *
 	var sheets []sheetPreview
 	total := 0
 	for _, sh := range order {
-		p, ok := previewGrid(sh, grids[sh])
+		if isTemplateHelpSheet(sh) {
+			continue
+		}
+		hr, chosen := headerRows[sh]
+		if !chosen {
+			hr = -1
+		}
+		p, ok := previewGrid(sh, grids[sh], hr)
 		if !ok {
 			continue
 		}
@@ -161,8 +177,12 @@ func (s *Server) handleImportPreview(w http.ResponseWriter, r *http.Request, a *
 	return nil
 }
 
-// previewGrid finds the header row (the fullest of the first rows), the data rows, and a guessed mapping.
-func previewGrid(name string, grid [][]string) (sheetPreview, bool) {
+// How many of a sheet's first rows can be chosen as the header row.
+const headerRowChoices = 15
+
+// previewGrid finds the header row (the fullest of the first rows, unless headerRow >= 0 says which),
+// the data rows, and a guessed mapping.
+func previewGrid(name string, grid [][]string, headerRow int) (sheetPreview, bool) {
 	filled := func(row []string) int {
 		n := 0
 		for _, c := range row {
@@ -178,8 +198,26 @@ func previewGrid(name string, grid [][]string) (sheetPreview, bool) {
 			start, best = i, n
 		}
 	}
+	if headerRow >= 0 && headerRow < len(grid) && headerRow < headerRowChoices && filled(grid[headerRow]) > 0 {
+		start = headerRow
+	}
 	if start < 0 {
 		return sheetPreview{}, false
+	}
+	top := [][]string{}
+	for i := 0; i < len(grid) && i < headerRowChoices; i++ {
+		row := []string{}
+		for j, c := range grid[i] {
+			if j >= 12 {
+				break
+			}
+			c = strings.Join(strings.Fields(c), " ")
+			if r := []rune(c); len(r) > 40 {
+				c = string(r[:40]) + "…"
+			}
+			row = append(row, c)
+		}
+		top = append(top, row)
 	}
 	headers := append([]string{}, grid[start]...)
 	width := len(headers)
@@ -233,7 +271,7 @@ func previewGrid(name string, grid [][]string) (sheetPreview, bool) {
 		}
 		rows = append(rows, cp)
 	}
-	if len(rows) == 0 {
+	if len(rows) == 0 && headerRow < 0 {
 		return sheetPreview{}, false
 	}
 	kind := "stock"
@@ -241,7 +279,7 @@ func previewGrid(name string, grid [][]string) (sheetPreview, bool) {
 		kind = "asset"
 	}
 	likely := used["name"] || used["sku"] || used["brand"] || used["model"] || used["serial"]
-	return sheetPreview{Name: name, Headers: headers, Rows: rows, Mapping: mapping, Kind: kind, Skipped: skipped, Likely: likely}, true
+	return sheetPreview{Name: name, HeaderRow: start, Top: top, Headers: headers, Rows: rows, Mapping: mapping, Kind: kind, Skipped: skipped, Likely: likely}, true
 }
 
 func readCSV(data []byte) ([][]string, error) {
@@ -1123,20 +1161,4 @@ func (s *Server) handleExportMovements(w http.ResponseWriter, r *http.Request, a
 	writeSheet(f, "History", headers, data)
 	audit(s.DB, a.ProjectID, a.ID, "export", "", 0, fmt.Sprintf("Exported %d history entries to Excel", len(moves)))
 	return sendXLSX(w, f, "history-"+time.Now().Format("2006-01-02")+".xlsx")
-}
-
-func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request, a *Access) error {
-	f := excelize.NewFile()
-	defer f.Close()
-	f.SetSheetName("Sheet1", "Stock items")
-	writeSheet(f, "Stock items", []string{"SKU", "Name", "Category", "Site", "Location", "Quantity", "Unit", "Cost", "Price", "Reorder level", "Barcode", "Description"}, [][]any{
-		{"GLV-M", "Nitrile gloves, medium", "Safety", "Head Office", "Store room", 120, "box", 4.5, 9.99, 20, "8901234567890", "Box of 100"},
-		{"BLT-10", "Hex bolt M10 x 50", "Hardware", "Head Office", "Store room", 850, "pcs", 0.12, 0.35, 200, "", ""},
-	})
-	f.NewSheet("Laptops")
-	writeSheet(f, "Laptops", []string{"Asset ID", "Site", "Location / Department", "Brand", "Model", "Serial No.", "Stock Status", "Working Condition", "Fault Description", "Processor", "RAM", "Storage", "Purchase Date", "Assigned To / Used By", "Remarks"}, [][]any{
-		{"LT-001", "Head Office", "Accounts", "Dell", "Latitude 5440", "8L7LZ93", "Deployed", "Working", "", "Core i5 13th Gen", "16 GB", "512 GB SSD", "2026-03-01", "Ayesha Khan", ""},
-		{"LT-002", "Head Office", "IT Office", "HP", "ProBook 450 G9", "5CD2391XQV", "In Stock", "Not Working", "Screen flickers", "Core i5 12th Gen", "8 GB", "256 GB SSD", "", "", "Spare"},
-	})
-	return sendXLSX(w, f, "stockroom-import-template.xlsx")
 }
