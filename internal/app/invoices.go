@@ -360,7 +360,7 @@ func (s *Server) handleSaveInvoice(w http.ResponseWriter, r *http.Request, a *Ac
 				return bad(fmt.Sprintf("Line %d: %s", i+1, err.Error()))
 			}
 			if l.Description == "" {
-				l.Description = itemLabel(it.Name, it.SKU)
+				l.Description = it.Name
 			}
 			if it.IsAsset && l.Qty != 1 {
 				return bad(fmt.Sprintf("Line %d: %s is a single asset, so the quantity must be 1.", i+1, it.Name))

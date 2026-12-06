@@ -411,6 +411,9 @@ func TestImportWorkbook(t *testing.T) {
 	}
 	// Re-import updates by Asset ID instead of duplicating.
 	admin.must("POST", admin.p("/import"), body, 200)
+	if n := admin.must("GET", admin.p("/items?limit=1"), nil, 200)["total"].(float64); n != 4 {
+		t.Fatalf("re-import should update, not add: %v items", n)
+	}
 	list := admin.must("GET", admin.p("/items?q=IT000052"), nil, 200)
 	if list["total"].(float64) != 1 {
 		t.Fatalf("re-import duplicated: %v", list["total"])

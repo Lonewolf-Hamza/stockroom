@@ -186,6 +186,12 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, a *Acce
 	if qv.Get("faulty") == "1" {
 		where = append(where, "i.condition IN ('not_working','partial')")
 	}
+	switch qv.Get("kind") {
+	case "asset":
+		where = append(where, "COALESCE(c.kind,'')='asset'")
+	case "stock":
+		where = append(where, "COALESCE(c.kind,'')<>'asset'")
+	}
 	if qv.Get("mine") == "1" {
 		where = append(where, "i.assigned_user_id=?")
 		args = append(args, a.ID)

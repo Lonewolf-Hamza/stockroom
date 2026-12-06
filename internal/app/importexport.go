@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -302,6 +301,7 @@ type ImportRow struct {
 type importSheet struct {
 	Category string      `json:"category"` // every row goes in this category (unless the row names one)
 	Kind     string      `json:"kind"`     // asset or stock
+	Fields   []string    `json:"fields"`   // extra columns, in sheet order; they become the category's fields
 	Rows     []ImportRow `json:"rows"`
 }
 
@@ -412,7 +412,7 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 	if total > maxImportRows {
 		return nil, "", bad(fmt.Sprintf("Import at most %d rows at a time.", maxImportRows))
 	}
-	im := &importer{c: c, catIDs: map[string]int64{}, catKind: map[int64]string{}, locIDs: map[string]int64{}, people: map[string]int64{}, updateExisting: in.UpdateExisting}
+	im := &importer{c: c, matched: map[int64]bool{}, catIDs: map[string]int64{}, catKind: map[int64]string{}, locIDs: map[string]int64{}, people: map[string]int64{}, updateExisting: in.UpdateExisting}
 	c.tx.QueryRow(`SELECT id FROM locations WHERE project_id=? AND archived=0 ORDER BY parent_id IS NOT NULL, id LIMIT 1`, c.pid()).Scan(&im.defaultLoc)
 	prow, _ := c.tx.Query(`SELECT u.id, u.name FROM users u JOIN project_members m ON m.user_id=u.id WHERE m.project_id=?`, c.pid())
 	for prow != nil && prow.Next() {
@@ -432,6 +432,13 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 		kind := "stock"
 		if sh.Kind == "asset" {
 			kind = "asset"
+		}
+		if cn := strings.TrimSpace(sh.Category); cn != "" && len(sh.Fields) > 0 {
+			id, err := im.category(cn, kind)
+			if err != nil {
+				return nil, "", bad(cn + ": " + err.Error())
+			}
+			im.addFieldDefs(id, sh.Fields)
 		}
 		for ri, row := range sh.Rows {
 			if row.Category == "" {
@@ -466,6 +473,7 @@ type importer struct {
 	catKind                                          map[int64]string
 	locIDs                                           map[string]int64
 	people                                           map[string]int64
+	matched                                          map[int64]bool // items already matched by an earlier row
 	defaultLoc                                       int64
 	updateExisting                                   bool
 	note                                             string
@@ -530,7 +538,6 @@ func (im *importer) addFieldDefs(catID int64, labels []string) {
 		have[d.Key] = true
 	}
 	changed := false
-	sort.Strings(labels)
 	for _, l := range labels {
 		k := fieldKey(l)
 		if k != "" && !have[k] {
@@ -618,8 +625,39 @@ func (im *importer) row(row ImportRow, kind string) error {
 	if findErr == sql.ErrNoRows && !isAsset && row.SKU == "" {
 		findErr = c.tx.QueryRow(`SELECT id FROM items WHERE project_id=? AND name=? COLLATE NOCASE AND archived=0 ORDER BY id LIMIT 1`, c.pid(), name).Scan(&itemID)
 	}
+	// Assets with no code and no serial (e.g. a stack of identical monitors): match one unmatched
+	// asset of the same category, name and place, so importing the same file twice doesn't duplicate.
+	locID := int64(0)
+	if t(row.Site) != "" || t(row.Location) != "" {
+		if locID, err = im.location(row.Site, row.Location); err != nil {
+			return err
+		}
+	}
+	if findErr == sql.ErrNoRows && isAsset && row.SKU == "" && row.Serial == "" && catID != nil {
+		at := locID
+		if at == 0 {
+			at = im.defaultLoc
+		}
+		rows, err := c.tx.Query(`SELECT i.id FROM items i JOIN stock s ON s.item_id=i.id AND s.qty>0 WHERE i.project_id=? AND i.category_id=? AND i.name=?
+			AND i.sku IS NULL AND i.serial='' AND i.archived=0 AND s.location_id=? ORDER BY i.id`, c.pid(), *catID, name, at)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id int64
+			rows.Scan(&id)
+			if !im.matched[id] {
+				itemID, findErr = id, nil
+				break
+			}
+		}
+		rows.Close()
+	}
 	if findErr != nil && findErr != sql.ErrNoRows {
 		return findErr
+	}
+	if itemID != 0 {
+		im.matched[itemID] = true
 	}
 
 	status, condition := "", ""
@@ -729,12 +767,7 @@ func (im *importer) row(row ImportRow, kind string) error {
 	}
 
 	// Where it is.
-	locID := int64(0)
-	if t(row.Site) != "" || t(row.Location) != "" {
-		if locID, err = im.location(row.Site, row.Location); err != nil {
-			return err
-		}
-	}
+	im.matched[itemID] = true
 	if isAsset {
 		if locID == 0 {
 			locID = im.defaultLoc
