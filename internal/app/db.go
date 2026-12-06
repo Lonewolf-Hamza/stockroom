@@ -316,6 +316,11 @@ CREATE TABLE security_questions(
   PRIMARY KEY(user_id, position)
 );
 `,
+	// v4: features a project can switch off, and its own names for the kinds of item
+	`
+ALTER TABLE projects ADD COLUMN features_off TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE projects ADD COLUMN kind_labels TEXT NOT NULL DEFAULT '{}';
+`,
 }
 
 func migrate(db *DB) error {

@@ -20,6 +20,7 @@ type itemRow struct {
 	CategoryID     *int64            `json:"category_id"`
 	Category       string            `json:"category"`
 	IsAsset        bool              `json:"is_asset"`
+	Kind           string            `json:"kind"` // asset, stock or consumable (from its category)
 	Unit           string            `json:"unit"`
 	Barcode        string            `json:"barcode"`
 	Cost           float64           `json:"-"`
@@ -42,14 +43,14 @@ type itemRow struct {
 	UpdatedAt      string            `json:"updated_at"`
 }
 
-const itemCols = `i.id, COALESCE(i.sku,''), i.name, i.description, i.category_id, COALESCE(c.name,''), COALESCE(c.kind,'')='asset', i.unit, i.barcode,
+const itemCols = `i.id, COALESCE(i.sku,''), i.name, i.description, i.category_id, COALESCE(c.name,''), COALESCE(c.kind,'')='asset', COALESCE(c.kind,'stock'), i.unit, i.barcode,
   i.cost, i.price, i.reorder_level, i.custom, i.serial, i.brand, i.model, i.status, i.condition, i.fault, i.fault_date,
   i.assigned_to, i.assigned_user_id, i.purchase_date, i.warranty_expiry, i.archived, i.created_at, i.updated_at`
 
 func scanItem(sc interface{ Scan(...any) error }, extra ...any) (*itemRow, error) {
 	it := &itemRow{}
 	var custom string
-	dest := []any{&it.ID, &it.SKU, &it.Name, &it.Description, &it.CategoryID, &it.Category, &it.IsAsset, &it.Unit, &it.Barcode,
+	dest := []any{&it.ID, &it.SKU, &it.Name, &it.Description, &it.CategoryID, &it.Category, &it.IsAsset, &it.Kind, &it.Unit, &it.Barcode,
 		&it.Cost, &it.Price, &it.ReorderLevel, &custom, &it.Serial, &it.Brand, &it.Model, &it.Status, &it.Condition, &it.Fault, &it.FaultDate,
 		&it.AssignedTo, &it.AssignedUserID, &it.PurchaseDate, &it.WarrantyExpiry, &it.Archived, &it.CreatedAt, &it.UpdatedAt}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
@@ -190,6 +191,10 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, a *Acce
 	case "asset":
 		where = append(where, "COALESCE(c.kind,'')='asset'")
 	case "stock":
+		where = append(where, "COALESCE(c.kind,'stock') NOT IN ('asset','consumable')")
+	case "consumable":
+		where = append(where, "c.kind='consumable'")
+	case "counted": // stock and accessories: everything counted in quantities
 		where = append(where, "COALESCE(c.kind,'')<>'asset'")
 	}
 	if qv.Get("mine") == "1" {
@@ -466,10 +471,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, a *Acce
 	if a.Can("items.view") {
 		cond, args := locFilter(a, "s.location_id")
 		fc, fa := itemFilter(a, "i")
-		var items, assets, low int
+		var items, assets, consumables, low int
 		var units, value float64
-		s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(COALESCE(c.kind,'')='asset'),0) FROM items i LEFT JOIN categories c ON c.id=i.category_id
-			WHERE i.project_id=? AND i.archived=0`+fc, append([]any{a.ProjectID}, fa...)...).Scan(&items, &assets)
+		s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(COALESCE(c.kind,'')='asset'),0), COALESCE(SUM(COALESCE(c.kind,'')='consumable'),0) FROM items i LEFT JOIN categories c ON c.id=i.category_id
+			WHERE i.project_id=? AND i.archived=0`+fc, append([]any{a.ProjectID}, fa...)...).Scan(&items, &assets, &consumables)
+		out["consumables"] = consumables
 		s.DB.QueryRow(`SELECT COALESCE(SUM(s.qty),0), COALESCE(SUM(s.qty*i.cost),0) FROM stock s JOIN items i ON i.id=s.item_id
 			WHERE i.project_id=? AND i.archived=0`+cond+fc, append(append([]any{a.ProjectID}, args...), fa...)...).Scan(&units, &value)
 		lowRows, err := s.DB.Query(`SELECT * FROM (SELECT i.id, i.name, COALESCE(i.sku,''), i.unit, i.reorder_level,
@@ -934,7 +940,7 @@ func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, a *A
 	if in.Name == "" {
 		return bad("Every category needs a name.")
 	}
-	if in.Kind != "asset" {
+	if !validKind(in.Kind) {
 		in.Kind = "stock"
 	}
 	fields, err := cleanFields(in.Fields)
@@ -959,8 +965,10 @@ func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, a *A
 		if err := s.DB.QueryRow(`SELECT kind, (SELECT COUNT(*) FROM items WHERE category_id=categories.id) FROM categories WHERE id=? AND project_id=?`, id, a.ProjectID).Scan(&oldKind, &items); err != nil {
 			return notFound("That category doesn't exist.")
 		}
-		if oldKind != in.Kind && items > 0 {
-			return bad("This category already has items, so it can't switch between stock and assets.")
+		// Stock and accessories are both counted, so a category can switch between them any time.
+		// Assets are tracked one by one, so a category with items can't switch to or from them.
+		if (oldKind == "asset") != (in.Kind == "asset") && items > 0 {
+			return bad("This category already has items, so it can't switch between assets and counted items.")
 		}
 		_, err = s.DB.Exec(`UPDATE categories SET name=?, kind=?, fields=? WHERE id=?`, in.Name, in.Kind, string(fj), id)
 		if err == nil {

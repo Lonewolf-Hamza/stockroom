@@ -1,7 +1,7 @@
 // Stock history (every movement) and the activity log (every change anyone made).
 import { h, clear, icon, select, fmtDate, toast, emptyState, MOVE_LABEL } from '../ui.js';
 import { api, download } from '../api.js';
-import { state, can, P, L } from '../app.js';
+import { state, can, P, L, on } from '../app.js';
 import { moveQty, placeText } from './dashboard.js';
 
 export async function render(page, _p, query) {
@@ -38,7 +38,7 @@ async function stockHistory(page) {
   page.append(
     h('div', { class: 'toolbar' },
       select([['', 'All kinds'], ...Object.entries(MOVE_LABEL)], '', { 'aria-label': 'Kind', onchange: (e) => { f.type = e.target.value; load(); } }),
-      select([['', 'All locations'], ...state.meta.locations.map((l) => [l.id, l.path])], '', { 'aria-label': 'Location', onchange: (e) => { f.location = e.target.value; load(); } })),
+      on('locations') ? select([['', 'All locations'], ...state.meta.locations.map((l) => [l.id, l.path])], '', { 'aria-label': 'Location', onchange: (e) => { f.location = e.target.value; load(); } }) : null),
     h('div', { class: 'card flush' }, h('table', { class: 'table' },
       h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'Kind'), h('th', null, 'Item'), h('th', { class: 'num' }, 'Qty'), h('th', { class: 'hide-sm' }, 'Who'), h('th', { class: 'hide-md' }, 'Reference / note'))),
       tbody)));

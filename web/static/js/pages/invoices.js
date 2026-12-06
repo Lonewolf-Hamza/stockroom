@@ -1,7 +1,7 @@
 // Sales invoices (stock goes out) and supplier bills (stock comes in), plus customers & suppliers.
 import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, toast, modal, emptyState, badge, confirmDialog, debounce } from '../ui.js';
 import { api } from '../api.js';
-import { state, can, level, go, actionResult, P, L } from '../app.js';
+import { state, can, level, go, actionResult, P, L, on } from '../app.js';
 
 const KINDS = { sale: { title: 'Sales invoices', one: 'invoice', who: 'Customer', perm: 'sales.create', loc: 'Stock goes out of' },
   purchase: { title: 'Supplier bills', one: 'bill', who: 'Supplier', perm: 'purchases.create', loc: 'Stock comes into' } };
@@ -116,7 +116,7 @@ export async function renderForm(page, { id }, query) {
 
   async function save(issue) {
     const body = { kind: inv.kind, contact_id: contactSel.value ? Number(contactSel.value) : null, date: date.value, due_date: due.value,
-      location_id: locSel.value ? Number(locSel.value) : null, reference: ref.value, notes: notes.value,
+      location_id: on('locations') && locSel.value ? Number(locSel.value) : null, reference: ref.value, notes: notes.value,
       discount: Number(discount.value || 0), tax_rate: Number(tax.value || 0),
       lines: lines.map((l) => ({ item_id: l.item_id, description: l.description, qty: Number(l.qty), unit_price: Number(l.unit_price) })) };
     try {
@@ -137,7 +137,7 @@ export async function renderForm(page, { id }, query) {
       h('div', { class: 'grid3' },
         h('div', { class: 'field' }, h('label', null, K.who), contactSel, addContact),
         field('Date', date), field('Due date', due, 'Optional')),
-      h('div', { class: 'grid3' }, field(K.loc, locSel, 'Used for lines that are stock items.'), field('Reference', ref)),
+      h('div', { class: 'grid3' }, on('locations') ? field(K.loc, locSel, 'Used for lines that are stock items.') : null, field('Reference', ref)),
       h('table', { class: 'table lines' },
         h('thead', null, h('tr', null, h('th', null, 'Item / description'), h('th', { class: 'num' }, 'Qty'), h('th', { class: 'num' }, 'Unit price'), h('th', { class: 'num' }, 'Amount'), h('th'))),
         linesBody),
