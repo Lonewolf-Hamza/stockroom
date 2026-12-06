@@ -13,25 +13,29 @@ STOCKROOM: inventory for any business
    Close that window to stop Stockroom.
 
 2. FIRST TIME
-   The browser shows a "Welcome to Stockroom" page. Create the Owner account.
-   The Owner has full access and decides what everyone else can do.
+   The browser shows a "Welcome to Stockroom" page. Create the Admin account and
+   name your first project. The Admin sees every project and decides who can use them.
+   More projects (other departments, branches or clients) can be added under "Projects".
 
 3. YOUR TEAM
-   Go to "Team & access" and add people. Each permission can be:
+   Open a project and go to "Team & access" to add people. Make someone the
+   project manager to let them run that project. For everyone else, each permission can be:
      Yes             - they can do it
-     Needs approval  - they can ask, and it waits until the Owner approves it
+     Needs approval  - they can ask, and it waits until a manager approves it
      No              - they can't
-   You can also limit someone to certain locations.
+   You can also limit what they see: certain sites, certain equipment types,
+   hidden fields (like prices or serial numbers), or only the equipment assigned to them.
 
    People on the same network (Wi-Fi) open the address shown in the Stockroom window,
    for example http://192.168.1.20:8080, and sign in with what you gave them.
    If they can't connect, allow Stockroom through the computer's firewall when asked.
 
 4. YOUR EXCEL SHEETS
-   Go to "Import from Excel", drop your .xlsx or .csv file, check the column matching, press Import.
+   Go to "Import from Excel" and drop your workbook. Every sheet is read: each one becomes
+   a category (Laptops, Switches...) with its own columns. Untick summary sheets, press Import.
 
 5. BACKUPS
-   Settings > Download backup. Your data lives in:
+   Admin: Activity log (all) > Download full backup. Your data lives in:
      Windows: %AppData%\Stockroom
      Mac:     ~/Library/Application Support/Stockroom
      Linux:   ~/.config/Stockroom
