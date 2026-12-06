@@ -1,0 +1,64 @@
+import { h, clear, icon, timeAgo, fmtDate, toast, emptyState, badge, promptDialog } from '../ui.js';
+import { api } from '../api.js';
+import { isOwner, refreshMeta } from '../app.js';
+
+const STATUS = { pending: ['Waiting', 'warn'], approved: ['Approved', 'ok'], rejected: ['Rejected', 'danger'], cancelled: ['Cancelled', 'gray'] };
+const ACTION = {
+  'item.create': 'Add item', 'item.update': 'Edit item', 'item.delete': 'Delete item',
+  'stock.receive': 'Receive', 'stock.issue': 'Take out', 'stock.transfer': 'Move', 'stock.adjust': 'Count correction', 'data.import': 'Import',
+};
+
+export async function render(page, _p, query) {
+  const owner = isOwner();
+  const tab = query.get('tab') || 'pending';
+  const list = h('div');
+  page.append(
+    h('div', { class: 'page-head' }, h('div', null,
+      h('h1', null, owner ? 'Approvals' : 'My requests'),
+      h('p', { class: 'muted' }, owner
+        ? 'Changes your team asked for. Nothing happens to the stock until you approve.'
+        : 'Changes you asked for that need the Owner\'s approval.'))),
+    h('div', { class: 'tabs' },
+      [['pending', 'Waiting'], ['', 'All']].map(([k, l]) => h('a', { class: 'tab' + (tab === k || (k === '' && tab === 'all') ? ' active' : ''), href: '/approvals?tab=' + (k || 'all'), 'data-link': true }, l))),
+    list);
+  await load();
+
+  async function load() {
+    const { requests } = await api.get('/api/requests' + (tab === 'pending' ? '?status=pending' : ''));
+    clear(list);
+    if (!requests.length) {
+      list.append(emptyState('inbox', tab === 'pending' ? 'Nothing waiting' : 'No requests yet', tab === 'pending' && owner ? "When someone on your team makes a change that needs your OK, it shows up here." : null));
+      return;
+    }
+    list.append(h('div', { class: 'requests' }, requests.map(card)));
+  }
+
+  function card(r) {
+    const [label, kind] = STATUS[r.status] || [r.status, 'gray'];
+    const act = async (verb) => {
+      let note = '';
+      if (verb === 'reject') {
+        note = await promptDialog('Reject this request?', 'Reason (optional, shown to ' + r.user_name + ')', { ok: 'Reject' });
+        if (note === null) return;
+      }
+      try {
+        await api.post(`/api/requests/${r.id}/${verb}`, { note });
+        toast(verb === 'approve' ? 'Approved. The change has been made.' : verb === 'reject' ? 'Rejected.' : 'Request cancelled.');
+        await refreshMeta();
+        await load();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    return h('div', { class: 'card request' },
+      h('div', { class: 'request-main' },
+        h('div', { class: 'request-top' }, badge(ACTION[r.action] || r.action, 'blue'), badge(label, kind)),
+        h('div', { class: 'request-summary' }, r.summary),
+        h('div', { class: 'muted small' }, (owner ? r.user_name + ' · ' : '') + 'asked ' + timeAgo(r.created_at),
+          r.reviewed_at && r.reviewer ? ` · ${label.toLowerCase()} by ${r.reviewer} ${fmtDate(r.reviewed_at)}` : ''),
+        r.review_note ? h('div', { class: 'review-note' }, '“', r.review_note, '”') : null),
+      r.status === 'pending' ? h('div', { class: 'btn-row' },
+        owner ? [
+          h('button', { class: 'btn ghost danger-text', onclick: () => act('reject') }, 'Reject'),
+          h('button', { class: 'btn primary', onclick: () => act('approve') }, icon('check', 16), 'Approve')]
+          : h('button', { class: 'btn ghost', onclick: () => act('cancel') }, 'Cancel request')) : null);
+  }
+}
