@@ -37,6 +37,8 @@ in its built-in database or in MySQL / MariaDB.
   - A **project manager** runs a project: full control, manages its team, approves changes.
   - **Members** get **Yes**, **Needs approval** (waits for a manager) or **No** for each action. They can be limited to certain
     sites, certain equipment types, have fields hidden (prices, serials, any custom field), or see **only the equipment assigned to them**.
+- **Forgot your password?** Everyone can set security questions and reset their own password from the
+  sign-in page. Too many wrong answers lock the reset for an hour.
 - **Everything is logged**: who did what, when, and who approved it. The Admin sees one log across all projects.
 - **Excel import**: drop in a whole workbook. Each sheet becomes a category with its own columns; title rows,
   summary sheets and empty placeholder rows are skipped. Re-importing updates instead of duplicating. Export back to Excel any time.
@@ -89,6 +91,7 @@ internal/app/store.go      MySQL/MariaDB: connection, schema, SQL translation
 internal/app/copy.go       backups and copying between databases
 internal/app/perms.go      permissions, levels and presets
 internal/app/auth.go       sign-in, sessions, Admin setup, accounts
+internal/app/recovery.go   security questions and "Forgot your password?"
 internal/app/projects.go   projects, logos, project teams, the activity log
 internal/app/actions.go    changes to the inventory, and the approval queue
 internal/app/items.go      items and assets, sites, categories, dashboard, history

@@ -306,6 +306,16 @@ CREATE TABLE invoice_lines(
   position INTEGER NOT NULL DEFAULT 0
 );
 `,
+	// v3: security questions, so people can set a new password themselves
+	`
+CREATE TABLE security_questions(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  question TEXT NOT NULL,
+  answer_hash TEXT NOT NULL,
+  PRIMARY KEY(user_id, position)
+);
+`,
 }
 
 func migrate(db *DB) error {

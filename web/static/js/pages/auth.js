@@ -28,8 +28,50 @@ export function renderLogin(root, status) {
       await enterApp(next && next.startsWith('/') && !next.startsWith('//') ? next : '/');
     } catch (ex) { showErr(err, ex.message); btn.disabled = false; pass.select(); }
   } }, err, field('Username', user), field('Password', pass), btn,
-  h('p', { class: 'muted small center' }, 'Forgot your password? Ask the Admin or your project manager to set a new one.'));
+  h('p', { class: 'small center' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderForgot(root, status, user.value); } }, 'Forgot your password?')));
   card(root, status.site_name && status.site_name !== 'Stockroom' ? `Sign in to ${status.site_name}` : 'Sign in to Stockroom', null, form);
+}
+
+// Forgot password: answer your security questions, then choose a new password.
+function renderForgot(root, status, username = '') {
+  const back = () => h('p', { class: 'small center' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(root, status); } }, 'Back to sign in'));
+  const user = h('input', { value: username, autocomplete: 'username', autofocus: true, required: true, autocapitalize: 'none' });
+  const err = errorBox();
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Next');
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    try {
+      const r = await api.post('/api/recover/questions', { username: user.value });
+      renderAnswers(root, status, user.value, r.questions, back);
+    } catch (ex) { showErr(err, ex.message); btn.disabled = false; }
+  } }, err, field('Username', user), btn, back());
+  card(root, 'Reset your password', 'Answer the security questions you chose under My password, then pick a new password. No security questions? Ask the Admin or your project manager to set a new password.', form);
+  user.focus();
+}
+
+function renderAnswers(root, status, username, questions, back) {
+  const answers = questions.map(() => h('input', { required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }));
+  const pass = h('input', { type: 'password', required: true, minlength: 8, autocomplete: 'new-password' });
+  const pass2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
+  const err = errorBox();
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Set new password and sign in');
+  const form = h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    if (pass.value !== pass2.value) return showErr(err, "The two passwords don't match.");
+    btn.disabled = true;
+    try {
+      await api.post('/api/recover', { username, answers: answers.map((a) => a.value), password: pass.value });
+      history.replaceState(null, '', '/');
+      await enterApp('/');
+    } catch (ex) { showErr(err, ex.message); btn.disabled = false; }
+  } }, err,
+  questions.map((q, i) => field(q, answers[i])),
+  h('p', { class: 'muted small' }, 'Capital letters and extra spaces in answers don\'t matter.'),
+  h('div', { class: 'grid2' }, field('New password', pass, 'At least 8 characters.'), field('Repeat new password', pass2)),
+  btn, back());
+  card(root, 'Answer your security questions', `For ${username}`, form);
+  answers[0]?.focus();
 }
 
 export function renderSetup(root, token, status) {

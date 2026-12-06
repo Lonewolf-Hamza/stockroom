@@ -351,11 +351,14 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u *User) error
 	if err != nil {
 		return err
 	}
+	var questions int
+	s.DB.QueryRow(`SELECT COUNT(*) FROM security_questions WHERE user_id=?`, u.ID).Scan(&questions)
 	writeJSON(w, 200, map[string]any{
-		"user":      u,
-		"projects":  projects,
-		"site_name": getSetting(s.DB, "site_name", "Stockroom"),
-		"version":   s.Version,
+		"user":         u,
+		"security_set": questions >= securityQuestionCount,
+		"projects":     projects,
+		"site_name":    getSetting(s.DB, "site_name", "Stockroom"),
+		"version":      s.Version,
 	})
 	return nil
 }
