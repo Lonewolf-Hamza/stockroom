@@ -1,57 +1,71 @@
-// Locations and categories (with custom fields).
+// Sites (with departments inside them) and categories (with their own fields).
 import { h, clear, icon, field, select, fmtQty, toast, modal, emptyState, confirmDialog, badge } from '../ui.js';
 import { api } from '../api.js';
-import { can, refreshMeta } from '../app.js';
+import { can, refreshMeta, P, L } from '../app.js';
 
 export async function renderLocations(page) {
-  const { locations } = await api.get('/api/locations');
+  const { locations } = await api.get(P('/locations'));
   const manage = can('setup.manage');
+  const sites = locations.filter((l) => !l.parent_id || !locations.some((p) => p.id === l.parent_id));
+  const depts = (id) => locations.filter((l) => l.parent_id === id);
+  const redraw = async () => { await refreshMeta(); clear(page); await renderLocations(page); };
 
-  function edit(loc) {
+  function edit(loc, parent) {
     const name = h('input', { value: loc?.name || '', required: true, autofocus: true });
-    const desc = h('input', { value: loc?.description || '', placeholder: 'e.g. Back room, shelf A–D' });
+    const desc = h('input', { value: loc?.description || '', placeholder: parent || loc?.parent_id ? 'e.g. 2nd floor, room 204' : 'e.g. Address or short note' });
     const archived = h('input', { type: 'checkbox', checked: loc?.archived });
-    modal({ title: loc ? 'Edit location' : 'Add a location',
+    const parentId = loc ? loc.parent_id : parent?.id;
+    const kind = parentId ? 'department' : 'site';
+    modal({ title: (loc ? 'Edit ' : 'Add a ') + kind + (parent ? ` in ${parent.name}` : ''),
       body: h('div', null, field('Name', name), field('Description', desc),
-        loc ? h('label', { class: 'check' }, archived, ' No longer in use (hide it from stock forms)') : null),
+        loc ? h('label', { class: 'check' }, archived, ' No longer in use (hide it from forms)') : null),
       actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
         try {
-          const body = { name: name.value, description: desc.value, archived: archived.checked };
-          if (loc) await api.put(`/api/locations/${loc.id}`, body); else await api.post('/api/locations', body);
-          toast('Location saved.');
-          await refreshMeta();
-          clear(page); await renderLocations(page);
+          const body = { name: name.value, description: desc.value, archived: archived.checked, parent_id: parentId || null };
+          if (loc) await api.put(P(`/locations/${loc.id}`), body); else await api.post(P('/locations'), body);
+          toast('Saved.');
+          await redraw();
         } catch (e) { toast(e.message, 'error'); return false; }
       } }] });
   }
 
+  const counts = (l) => h('div', { class: 'tile-stats' },
+    h('a', { href: L(`/items?location=${l.id}`), 'data-link': true }, h('b', null, fmtQty(l.items)), ' items'),
+    h('span', null, h('b', null, fmtQty(l.units)), ' units'));
+
   page.append(
     h('div', { class: 'page-head' },
-      h('div', null, h('h1', null, 'Locations'), h('p', { class: 'muted' }, 'Everywhere you keep stock: warehouses, shops, rooms, shelves, vans.')),
-      manage ? h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, icon('plus'), 'Add location')) : null),
-    locations.length === 0 ? emptyState('pin', 'No locations yet', null) :
-      h('div', { class: 'tiles' }, locations.map((l) => h('div', { class: 'tile' + (l.archived ? ' dim' : '') },
-        h('div', { class: 'tile-head' }, h('h3', null, l.name), l.archived ? badge('Not in use', 'gray') : null,
-          manage ? h('button', { class: 'icon-btn', 'aria-label': 'Edit ' + l.name, onclick: () => edit(l) }, icon('edit', 16)) : null),
-        l.description ? h('p', { class: 'muted small' }, l.description) : null,
-        h('div', { class: 'tile-stats' },
-          h('a', { href: `/items?location=${l.id}`, 'data-link': true }, h('b', null, fmtQty(l.items)), ' items'),
-          h('span', null, h('b', null, fmtQty(l.units)), ' units'))))));
+      h('div', null, h('h1', null, 'Sites & locations'), h('p', { class: 'muted' }, 'Sites are offices, branches or warehouses. Inside each you can add departments, rooms or shelves.')),
+      manage ? h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, icon('plus'), 'Add site')) : null),
+    sites.length === 0 ? emptyState('pin', 'No sites yet', null) :
+      h('div', { class: 'tiles' }, sites.map((s) => h('div', { class: 'tile' + (s.archived ? ' dim' : '') },
+        h('div', { class: 'tile-head' }, h('h3', null, s.name), s.archived ? badge('Not in use', 'gray') : null,
+          manage ? h('button', { class: 'icon-btn', 'aria-label': 'Edit ' + s.name, onclick: () => edit(s) }, icon('edit', 16)) : null),
+        s.description ? h('p', { class: 'muted small' }, s.description) : null,
+        counts(s),
+        depts(s.id).length ? h('ul', { class: 'dept-list' }, depts(s.id).map((d) => h('li', { class: d.archived ? 'dim' : '' },
+          h('a', { href: L(`/items?location=${d.id}`), 'data-link': true }, d.name),
+          h('span', { class: 'muted small' }, fmtQty(d.items)),
+          manage ? h('button', { class: 'icon-btn sm', 'aria-label': 'Edit ' + d.name, onclick: () => edit(d) }, icon('edit', 14)) : null))) : null,
+        manage && !s.archived ? h('button', { class: 'btn ghost small', onclick: () => edit(null, s) }, icon('plus', 14), 'Add department') : null))));
 }
 
 const TYPES = [['text', 'Text'], ['number', 'Number'], ['date', 'Date'], ['choice', 'Pick from a list']];
 
 export async function renderCategories(page) {
   if (!can('setup.manage')) throw new Error("You don't have permission to manage categories.");
-  const { categories } = await api.get('/api/categories');
+  const { categories } = await api.get(P('/categories'));
+  const redraw = async () => { await refreshMeta(); clear(page); await renderCategories(page); };
 
   function edit(cat) {
     const name = h('input', { value: cat?.name || '', required: true, autofocus: true });
+    const kind = select([['asset', 'Equipment: each one tracked separately (serial, status, who has it)'], ['stock', 'Stock: counted in quantities (boxes, kg, pieces)']],
+      cat?.kind || 'asset', { disabled: cat && cat.items > 0 });
     const rows = h('div', { class: 'field-rows' });
     const addRow = (f = { label: '', type: 'text', choices: [] }) => {
-      const label = h('input', { value: f.label, placeholder: 'e.g. Size, Colour, Expiry date, Serial number' });
-      const type = select(TYPES, f.type);
-      const choices = h('input', { value: (f.choices || []).join(', '), placeholder: 'Small, Medium, Large', hidden: f.type !== 'choice' });
+      const label = h('input', { value: f.label, placeholder: 'e.g. RAM, IP Address, Expiry date', 'aria-label': 'Field name' });
+      const type = select(TYPES, f.type, { 'aria-label': 'Field type' });
+      const choices = h('input', { value: (f.choices || []).join(', '), placeholder: 'Small, Medium, Large', hidden: f.type !== 'choice', 'aria-label': 'Choices' });
       type.addEventListener('change', () => { choices.hidden = type.value !== 'choice'; });
       const row = h('div', { class: 'field-row' }, label, type, choices,
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove field', onclick: () => row.remove() }, icon('x', 16)));
@@ -60,39 +74,40 @@ export async function renderCategories(page) {
     };
     (cat?.fields || []).forEach(addRow);
     modal({ title: cat ? 'Edit category' : 'Add a category', wide: true,
-      body: h('div', null, field('Name', name),
-        h('h3', null, 'Custom fields'),
-        h('p', { class: 'muted small' }, 'Extra details for items in this category. A clothes shop might add Size and Colour; a pharmacy, Batch and Expiry date.'),
+      body: h('div', null, field('Name', name, 'e.g. Laptops, Switches, Printer toner'),
+        field('What kind?', kind, cat && cat.items > 0 ? "Can't be changed once the category has items." : null),
+        h('h3', null, 'Extra fields'),
+        h('p', { class: 'muted small' }, 'Details you track for this category only: Processor and RAM for laptops, Ports and IP address for switches.'),
         rows,
         h('button', { type: 'button', class: 'btn small', onclick: () => addRow() }, icon('plus', 14), 'Add field')),
       actions: [
         cat ? { label: 'Delete', kind: 'ghost danger-text', onClick: async () => {
-          if (!(await confirmDialog('Delete this category?', `Items in ${cat.name} are kept, just without a category.`, { ok: 'Delete', danger: true }))) return false;
-          await api.del(`/api/categories/${cat.id}`); toast('Category deleted.'); await refreshMeta(); clear(page); await renderCategories(page);
+          if (!(await confirmDialog('Delete this category?', `${cat.name} will be removed. This only works when it has no items.`, { ok: 'Delete', danger: true }))) return false;
+          try { await api.del(P(`/categories/${cat.id}`)); toast('Category deleted.'); await redraw(); } catch (e) { toast(e.message, 'error'); return false; }
         } } : null,
         { label: 'Cancel' },
         { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
           const fields = [...rows.children].map((r) => r._get()).filter((f) => f.label);
           try {
-            const body = { name: name.value, fields };
-            if (cat) await api.put(`/api/categories/${cat.id}`, body); else await api.post('/api/categories', body);
+            const body = { name: name.value, kind: kind.value, fields };
+            if (cat) await api.put(P(`/categories/${cat.id}`), body); else await api.post(P('/categories'), body);
             toast('Category saved.');
-            await refreshMeta();
-            clear(page); await renderCategories(page);
+            await redraw();
           } catch (e) { toast(e.message, 'error'); return false; }
         } }].filter(Boolean) });
   }
 
   page.append(
     h('div', { class: 'page-head' },
-      h('div', null, h('h1', null, 'Categories & fields'), h('p', { class: 'muted' }, 'Group your items, and add the extra details your business tracks.')),
+      h('div', null, h('h1', null, 'Categories & fields'), h('p', { class: 'muted' }, 'Types of equipment and stock, and the details you track for each.')),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, icon('plus'), 'Add category'))),
-    categories.length === 0 ? emptyState('tag', 'No categories yet', 'Categories are optional. They help you filter items and add custom fields.') :
+    categories.length === 0 ? emptyState('tag', 'No categories yet', 'Importing an Excel workbook creates one category per sheet.') :
       h('div', { class: 'card flush' }, h('table', { class: 'table' },
-        h('thead', null, h('tr', null, h('th', null, 'Category'), h('th', null, 'Custom fields'), h('th', { class: 'num' }, 'Items'), h('th'))),
+        h('thead', null, h('tr', null, h('th', null, 'Category'), h('th', null, 'Kind'), h('th', { class: 'hide-sm' }, 'Extra fields'), h('th', { class: 'num' }, 'Items'), h('th'))),
         h('tbody', null, categories.map((c) => h('tr', null,
           h('td', { class: 'strong' }, c.name),
-          h('td', null, c.fields.length ? c.fields.map((f) => badge(f.label)) : h('span', { class: 'muted' }, '–')),
-          h('td', { class: 'num' }, h('a', { href: `/items?category=${c.id}`, 'data-link': true }, fmtQty(c.items))),
+          h('td', null, badge(c.kind === 'asset' ? 'Equipment' : 'Stock', c.kind === 'asset' ? 'blue' : '')),
+          h('td', { class: 'hide-sm' }, c.fields.length ? h('div', { class: 'badges' }, c.fields.map((f) => badge(f.label))) : h('span', { class: 'muted' }, '–')),
+          h('td', { class: 'num' }, h('a', { href: L(`/items?category=${c.id}`), 'data-link': true }, fmtQty(c.items))),
           h('td', { class: 'num' }, h('button', { class: 'btn ghost small', onclick: () => edit(c) }, 'Edit'))))))));
 }

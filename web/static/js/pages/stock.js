@@ -1,6 +1,6 @@
 import { h, clear, icon, field, select, fmtQty, toast, debounce } from '../ui.js';
 import { api } from '../api.js';
-import { state, level, go, actionResult, refreshMeta } from '../app.js';
+import { state, level, go, actionResult, refreshMeta, P, L } from '../app.js';
 
 const MODES = [
   { key: 'receive', label: 'Receive', icon: 'in', perm: 'stock.receive', help: 'Stock coming in: deliveries, returns, production.', btn: 'Receive stock' },
@@ -12,20 +12,20 @@ const MODES = [
 export async function render(page, params, query) {
   await refreshMeta();
   const allowed = MODES.filter((m) => level(m.perm) !== 'none');
-  if (!allowed.length) throw new Error("You don't have permission to change stock. Ask the Owner for access.");
+  if (!allowed.length) throw new Error("You don't have permission to change stock. Ask your project manager for access.");
   const mode = allowed.find((m) => m.key === params.mode) || allowed[0];
   const locs = state.meta.locations;
-  if (!locs.length) throw new Error('There are no locations you can use yet. Ask the Owner to add a location or give you access to one.');
+  if (!locs.length) throw new Error('There are no locations you can use yet. Ask your project manager to add one or give you access.');
 
   let item = null;
   const lastLoc = localStorage.getItem('stockroom.loc');
   const defLoc = locs.find((l) => String(l.id) === lastLoc)?.id ?? locs[0].id;
 
   const tabs = h('div', { class: 'tabs', role: 'tablist' }, allowed.map((m) =>
-    h('a', { class: 'tab' + (m === mode ? ' active' : ''), href: `/stock/${m.key}${query.get('item') ? '?item=' + query.get('item') : ''}`, 'data-link': true, role: 'tab', 'aria-selected': m === mode ? 'true' : 'false' }, icon(m.icon, 16), m.label)));
+    h('a', { class: 'tab' + (m === mode ? ' active' : ''), href: L(`/stock/${m.key}`) + `${query.get('item') ? '?item=' + query.get('item') : ''}`, 'data-link': true, role: 'tab', 'aria-selected': m === mode ? 'true' : 'false' }, icon(m.icon, 16), m.label)));
 
   const itemBox = h('div', { class: 'picked' });
-  const locOpts = locs.map((l) => [l.id, l.name]);
+  const locOpts = locs.map((l) => [l.id, l.path]);
   const loc = select(locOpts, defLoc);
   const from = select(locOpts, defLoc);
   const to = select(locOpts, locs.find((l) => l.id !== defLoc)?.id ?? defLoc);
@@ -34,13 +34,16 @@ export async function render(page, params, query) {
   const note = h('input', { placeholder: 'Optional' });
   const stockInfo = h('div', { class: 'stock-at muted small' });
   const btn = h('button', { class: 'btn primary', type: 'submit', disabled: true }, mode.btn);
+  const fromField = field('From', from);
+  const qtyField = field(mode.key === 'count' ? 'Quantity counted' : 'Quantity', qty);
 
   function qtyAt(id) { return item?.stock?.find((s) => s.location_id === Number(id))?.qty ?? 0; }
   function updateInfo() {
     clear(stockInfo);
     if (!item) return;
+    if (item.item.is_asset) { stockInfo.append(`Now at: `, h('b', null, item.item.location || 'nowhere yet')); return; }
     const where = mode.key === 'transfer' ? from.value : loc.value;
-    const locName = locs.find((l) => String(l.id) === String(where))?.name;
+    const locName = locs.find((l) => String(l.id) === String(where))?.path;
     stockInfo.append(`Now at ${locName}: `, h('b', null, `${fmtQty(qtyAt(where))} ${item.item.unit}`));
     if (mode.key === 'count') qty.placeholder = String(qtyAt(where));
   }
@@ -49,18 +52,21 @@ export async function render(page, params, query) {
   function setItem(r) {
     item = r;
     clear(itemBox);
-    if (!r) { btn.disabled = true; picker.show(); updateInfo(); return; }
+    if (!r) { btn.disabled = true; fromField.hidden = false; qtyField.hidden = false; qty.required = true; picker.show(); updateInfo(); return; }
     picker.hide();
     const it = r.item;
+    const asset = it.is_asset;
+    if (asset && mode.key !== 'transfer') { toast(`${it.name} is a single piece of equipment. Use Move, or Assign on its page.`, 'error'); item = null; picker.show(); return; }
+    fromField.hidden = asset; qtyField.hidden = asset; qty.required = !asset;
     itemBox.append(h('div', { class: 'picked-item' },
-      h('div', null, h('div', { class: 'strong' }, it.name), h('div', { class: 'muted small' }, [it.sku, `${fmtQty(it.qty)} ${it.unit} in stock`].filter(Boolean).join(' · '))),
+      h('div', null, h('div', { class: 'strong' }, it.name), h('div', { class: 'muted small' }, [it.sku, asset ? (it.location || 'not at any location') : `${fmtQty(it.qty)} ${it.unit} in stock`].filter(Boolean).join(' · '))),
       h('button', { type: 'button', class: 'btn ghost small', onclick: () => { setItem(null); picker.focus(); } }, 'Change')));
     btn.disabled = false;
     updateInfo();
     qty.focus();
   }
 
-  const picker = itemPicker(async (id) => { try { setItem(await api.get(`/api/items/${id}`)); } catch (e) { toast(e.message, 'error'); } });
+  const picker = itemPicker(async (id) => { try { setItem(await api.get(P(`/items/${id}`))); } catch (e) { toast(e.message, 'error'); } });
 
   const form = h('form', { class: 'card form', onsubmit: async (e) => {
     e.preventDefault();
@@ -68,28 +74,28 @@ export async function render(page, params, query) {
     const body = { item_id: item.item.id, note: note.value, reference: ref.value };
     const n = Number(qty.value);
     if (mode.key === 'count') { body.location_id = Number(loc.value); body.counted = n; }
-    else if (mode.key === 'transfer') { body.from_location_id = Number(from.value); body.to_location_id = Number(to.value); body.qty = n; }
+    else if (mode.key === 'transfer') { body.to_location_id = Number(to.value); if (!item.item.is_asset) { body.from_location_id = Number(from.value); body.qty = n; } }
     else { body.location_id = Number(loc.value); body.qty = n; }
     const path = mode.key === 'count' ? 'adjust' : mode.key;
     btn.disabled = true;
     try {
-      const res = await api.post(`/api/stock/${path}`, body);
+      const res = await api.post(P(`/stock/${path}`), body);
       actionResult(res, res.summary ? res.summary.replace(/^./, (c) => c.toUpperCase()) + '.' : 'Done.');
       // Ready for the next one: keep the location, clear the item. Handy with a barcode scanner.
       qty.value = ''; ref.value = ref.value; note.value = '';
-      if (query.get('item')) go(`/items/${item.item.id}`);
+      if (query.get('item')) go(L(`/items/${item.item.id}`));
       else { setItem(null); picker.focus(); }
     } catch (ex) { toast(ex.message, 'error'); btn.disabled = false; }
   } },
-  level(mode.perm) === 'request' ? h('div', { class: 'notice info' }, icon('inbox'), h('span', null, 'The Owner will need to approve this before the stock changes.')) : null,
+  level(mode.perm) === 'request' ? h('div', { class: 'notice info' }, icon('inbox'), h('span', null, 'A manager will need to approve this before the stock changes.')) : null,
   h('p', { class: 'muted' }, mode.help),
   h('div', { class: 'field' }, h('label', null, 'Item'), picker.el, itemBox),
   mode.key === 'transfer'
-    ? h('div', { class: 'grid2' }, field('From', from), field('To', to))
+    ? h('div', { class: 'grid2' }, fromField, field('To', to))
     : field(mode.key === 'receive' ? 'Into location' : mode.key === 'issue' ? 'From location' : 'Location', loc),
   stockInfo,
   h('div', { class: 'grid2' },
-    field(mode.key === 'count' ? 'Quantity counted' : 'Quantity', qty),
+    qtyField,
     mode.key !== 'count' && mode.key !== 'transfer' ? field('Reference', ref) : h('div')),
   field('Note', note),
   h('div', { class: 'form-foot' }, btn));
@@ -97,13 +103,13 @@ export async function render(page, params, query) {
   page.append(h('div', { class: 'page-head' }, h('h1', null, 'Stock in / out')), tabs, form);
 
   const pre = query.get('item');
-  if (pre) { try { setItem(await api.get(`/api/items/${pre}`)); } catch { /* item gone */ } }
+  if (pre) { try { setItem(await api.get(P(`/items/${pre}`))); } catch { /* item gone */ } }
   else setTimeout(() => picker.focus(), 50);
 }
 
 // itemPicker: type to search, or scan a barcode (scanners type the code and press Enter).
 export function itemPicker(onPick) {
-  const input = h('input', { type: 'search', placeholder: 'Search by name or SKU, or scan a barcode', autocomplete: 'off', 'aria-label': 'Find item' });
+  const input = h('input', { type: 'search', placeholder: 'Search by name, code or serial, or scan a barcode', autocomplete: 'off', 'aria-label': 'Find item' });
   const list = h('ul', { class: 'picker-list', role: 'listbox', hidden: true });
   let results = [], active = 0, seq = 0;
 
@@ -113,14 +119,14 @@ export function itemPicker(onPick) {
     results.forEach((it, i) => list.appendChild(h('li', {
       class: i === active ? 'active' : '', role: 'option',
       onmousedown: (e) => { e.preventDefault(); pick(it.id); },
-    }, h('span', null, it.name, it.sku ? h('span', { class: 'muted mono small' }, '  ' + it.sku) : null), h('span', { class: 'muted small' }, `${fmtQty(it.qty)} ${it.unit}`))));
+    }, h('span', null, it.name, it.sku ? h('span', { class: 'muted mono small' }, '  ' + it.sku) : null), h('span', { class: 'muted small' }, it.is_asset ? (it.serial || it.location || '') : `${fmtQty(it.qty)} ${it.unit}`))));
   }
   function pick(id) { results = []; draw(); input.value = ''; onPick(id); }
   const search = debounce(async () => {
     const q = input.value.trim();
     const my = ++seq;
     if (!q) { results = []; draw(); return; }
-    const r = await api.get('/api/items?limit=8&q=' + encodeURIComponent(q)).catch(() => ({ items: [] }));
+    const r = await api.get(P('/items?limit=8&q=' + encodeURIComponent(q))).catch(() => ({ items: [] }));
     if (my !== seq) return;
     results = r.items; active = 0; draw();
   }, 150);
@@ -136,7 +142,7 @@ export function itemPicker(onPick) {
       const code = input.value.trim();
       if (!code) return;
       // Exact barcode/SKU wins, so scanning always picks the right item.
-      try { const r = await api.get('/api/items/lookup?code=' + encodeURIComponent(code)); return pick(r.item.id); } catch { /* not a code */ }
+      try { const r = await api.get(P('/items/lookup?code=' + encodeURIComponent(code))); return pick(r.item.id); } catch { /* not a code */ }
       if (results[active]) pick(results[active].id);
       else toast(`No item found for "${code}".`, 'error');
     }
