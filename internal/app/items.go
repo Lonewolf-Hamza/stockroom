@@ -1010,18 +1010,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request, u *User) e
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "backup.db")
-	if s.DB.Kind == "mysql" {
-		// Same backup file as the SQLite version: a complete Stockroom database in one file.
-		out, err := OpenDB(path)
-		if err != nil {
-			return err
-		}
-		err = CopyData(s.DB, out)
-		out.Close()
-		if err != nil {
-			return err
-		}
-	} else if _, err := s.DB.Exec(`VACUUM INTO ?`, path); err != nil {
+	if err := Backup(s.DB, path); err != nil {
 		return err
 	}
 	audit(s.DB, 0, u.ID, "backup", "", 0, "Downloaded a backup")

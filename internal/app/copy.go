@@ -2,8 +2,33 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
+
+// Backup writes a complete copy of the database to path, a new SQLite file, whichever kind db is.
+// Restoring: put the file in place of stockroom.db, or --copy-to it into an empty MySQL database.
+func Backup(db *DB, path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return fmt.Errorf("%s already exists", path)
+	}
+	if db.Kind == "sqlite" {
+		_, err := db.Exec(`VACUUM INTO ?`, path)
+		return err
+	}
+	out, err := OpenDB(path)
+	if err != nil {
+		return err
+	}
+	err = CopyData(db, out)
+	out.Close()
+	if err != nil {
+		os.Remove(path)
+		os.Remove(path + "-wal")
+		os.Remove(path + "-shm")
+	}
+	return err
+}
 
 // Tables in an order where every row's references are copied before it.
 var copyTables = []string{"settings", "users", "projects", "project_members", "categories", "locations", "items", "stock",

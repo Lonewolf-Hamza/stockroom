@@ -1,0 +1,24 @@
+# systemd service for Stockroom. install.sh puts this in /etc/systemd/system/.
+[Unit]
+Description=Stockroom inventory
+Documentation=https://github.com/Lonewolf-Hamza/stockroom
+Wants=network-online.target
+After=network-online.target mysql.service mariadb.service
+
+[Service]
+Type=simple
+User=stockroom
+Group=stockroom
+ExecStart=/opt/stockroom/stockroom --data /var/lib/stockroom --no-browser
+Restart=on-failure
+RestartSec=5
+# Lets Stockroom use port 80 or 443 if you set ADDR=:80 in /var/lib/stockroom/stockroom.conf
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/stockroom
+
+[Install]
+WantedBy=multi-user.target

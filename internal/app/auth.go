@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -546,4 +548,29 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request, u *
 	audit(s.DB, 0, u.ID, "user.password", "user", id, "Set a new password for "+target.Name)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
+}
+
+// ResetPassword gives username a new temporary password, which they must change at next sign-in,
+// re-enables the account and signs it out everywhere. Run from the server's command line, for when the
+// Admin has forgotten their password.
+func ResetPassword(db *DB, username string) (string, error) {
+	var id int64
+	if err := db.QueryRow(`SELECT id FROM users WHERE username=?`, strings.ToLower(strings.TrimSpace(username))).Scan(&id); err != nil {
+		return "", fmt.Errorf("there's no account with the username %q", username)
+	}
+	b := make([]byte, 9)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	pw := base64.RawURLEncoding.EncodeToString(b)
+	hash, err := hashPassword(pw)
+	if err != nil {
+		return "", err
+	}
+	if _, err := db.Exec(`UPDATE users SET password_hash=?, must_change_pw=1, active=1 WHERE id=?`, hash, id); err != nil {
+		return "", err
+	}
+	db.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
+	audit(db, 0, id, "password_reset", "user", id, "Password reset from the server's command line")
+	return pw, nil
 }
