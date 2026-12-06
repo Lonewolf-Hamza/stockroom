@@ -13,31 +13,45 @@ import (
 )
 
 type itemRow struct {
-	ID           int64             `json:"id"`
-	SKU          string            `json:"sku"`
-	Name         string            `json:"name"`
-	Description  string            `json:"description"`
-	CategoryID   *int64            `json:"category_id"`
-	Category     string            `json:"category"`
-	Unit         string            `json:"unit"`
-	Barcode      string            `json:"barcode"`
-	Cost         float64           `json:"cost"`
-	Price        float64           `json:"price"`
-	ReorderLevel float64           `json:"reorder_level"`
-	Custom       map[string]string `json:"custom"`
-	Archived     bool              `json:"archived"`
-	CreatedAt    string            `json:"created_at"`
-	UpdatedAt    string            `json:"updated_at"`
+	ID             int64             `json:"id"`
+	SKU            string            `json:"sku"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	CategoryID     *int64            `json:"category_id"`
+	Category       string            `json:"category"`
+	IsAsset        bool              `json:"is_asset"`
+	Unit           string            `json:"unit"`
+	Barcode        string            `json:"barcode"`
+	Cost           float64           `json:"-"`
+	Price          float64           `json:"price"`
+	ReorderLevel   float64           `json:"reorder_level"`
+	Custom         map[string]string `json:"custom"`
+	Serial         string            `json:"serial"`
+	Brand          string            `json:"brand"`
+	Model          string            `json:"model"`
+	Status         string            `json:"status"`
+	Condition      string            `json:"condition"`
+	Fault          string            `json:"fault"`
+	FaultDate      string            `json:"fault_date"`
+	AssignedTo     string            `json:"assigned_to"`
+	AssignedUserID *int64            `json:"assigned_user_id"`
+	PurchaseDate   string            `json:"purchase_date"`
+	WarrantyExpiry string            `json:"warranty_expiry"`
+	Archived       bool              `json:"archived"`
+	CreatedAt      string            `json:"created_at"`
+	UpdatedAt      string            `json:"updated_at"`
 }
 
-const itemCols = `i.id, COALESCE(i.sku,''), i.name, i.description, i.category_id, COALESCE(c.name,''), i.unit, i.barcode,
-  i.cost, i.price, i.reorder_level, i.custom, i.archived, i.created_at, i.updated_at`
+const itemCols = `i.id, COALESCE(i.sku,''), i.name, i.description, i.category_id, COALESCE(c.name,''), COALESCE(c.kind,'')='asset', i.unit, i.barcode,
+  i.cost, i.price, i.reorder_level, i.custom, i.serial, i.brand, i.model, i.status, i.condition, i.fault, i.fault_date,
+  i.assigned_to, i.assigned_user_id, i.purchase_date, i.warranty_expiry, i.archived, i.created_at, i.updated_at`
 
 func scanItem(sc interface{ Scan(...any) error }, extra ...any) (*itemRow, error) {
 	it := &itemRow{}
 	var custom string
-	dest := []any{&it.ID, &it.SKU, &it.Name, &it.Description, &it.CategoryID, &it.Category, &it.Unit, &it.Barcode,
-		&it.Cost, &it.Price, &it.ReorderLevel, &custom, &it.Archived, &it.CreatedAt, &it.UpdatedAt}
+	dest := []any{&it.ID, &it.SKU, &it.Name, &it.Description, &it.CategoryID, &it.Category, &it.IsAsset, &it.Unit, &it.Barcode,
+		&it.Cost, &it.Price, &it.ReorderLevel, &custom, &it.Serial, &it.Brand, &it.Model, &it.Status, &it.Condition, &it.Fault, &it.FaultDate,
+		&it.AssignedTo, &it.AssignedUserID, &it.PurchaseDate, &it.WarrantyExpiry, &it.Archived, &it.CreatedAt, &it.UpdatedAt}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return nil, err
 	}
@@ -48,68 +62,140 @@ func scanItem(sc interface{ Scan(...any) error }, extra ...any) (*itemRow, error
 	return it, nil
 }
 
-func getItem(q queryer, id int64) (*itemRow, error) {
-	return scanItem(q.QueryRow(`SELECT `+itemCols+` FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE i.id=?`, id))
+func getItem(q queryer, pid, id int64) (*itemRow, error) {
+	return scanItem(q.QueryRow(`SELECT `+itemCols+` FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE i.id=? AND i.project_id=?`, id, pid))
 }
 
-// itemOut is what users see; cost is hidden unless they may see costs.
+// itemOut is what a person sees: fields hidden from them are blanked out.
 type itemOut struct {
 	*itemRow
-	Cost  *float64 `json:"cost"`
-	Qty   float64  `json:"qty"`
-	Value *float64 `json:"value,omitempty"`
-	Low   bool     `json:"low"`
+	Cost     *float64 `json:"cost"`
+	Qty      float64  `json:"qty"`
+	Value    *float64 `json:"value,omitempty"`
+	Low      bool     `json:"low"`
+	Location string   `json:"location,omitempty"` // for assets: where it is
+	Hidden   []string `json:"hidden,omitempty"`
 }
 
-func present(u *User, it *itemRow, qty float64) itemOut {
-	o := itemOut{itemRow: it, Qty: qty, Low: it.ReorderLevel > 0 && qty <= it.ReorderLevel}
-	if u.Can("costs.view") {
+func present(a *Access, it *itemRow, qty float64) itemOut {
+	o := itemOut{itemRow: it, Qty: qty, Low: !it.IsAsset && it.ReorderLevel > 0 && qty <= it.ReorderLevel}
+	if !a.Hides("cost") {
 		c := it.Cost
 		v := it.Cost * qty
 		o.Cost, o.Value = &c, &v
 	}
+	cp := *it
+	cp.Custom = map[string]string{}
+	for k, v := range it.Custom {
+		if !a.Hides(k) {
+			cp.Custom[k] = v
+		} else {
+			o.Hidden = append(o.Hidden, k)
+		}
+	}
+	if a.Hides("price") {
+		cp.Price = 0
+		o.Hidden = append(o.Hidden, "price")
+	}
+	if a.Hides("serial") {
+		cp.Serial = ""
+		o.Hidden = append(o.Hidden, "serial")
+	}
+	if a.Hides("barcode") {
+		cp.Barcode = ""
+		o.Hidden = append(o.Hidden, "barcode")
+	}
+	if a.Hides("assigned_to") {
+		cp.AssignedTo, cp.AssignedUserID = "", nil
+		o.Hidden = append(o.Hidden, "assigned_to")
+	}
+	if a.Hides("purchase") {
+		cp.PurchaseDate, cp.WarrantyExpiry = "", ""
+		o.Hidden = append(o.Hidden, "purchase")
+	}
+	if a.Hides("cost") {
+		o.Hidden = append(o.Hidden, "cost")
+	}
+	o.itemRow = &cp
 	return o
 }
 
-// locFilter returns an SQL condition limiting stock rows to locations the user may see.
-func locFilter(u *User, col string) (string, []any) {
-	if u.IsOwner || len(u.Locations) == 0 {
-		return "", nil
-	}
-	ph := strings.TrimSuffix(strings.Repeat("?,", len(u.Locations)), ",")
-	args := make([]any, len(u.Locations))
-	for i, l := range u.Locations {
+// inList builds "col IN (?,?,?)".
+func inList(col string, ids []int64) (string, []any) {
+	ph := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+	args := make([]any, len(ids))
+	for i, l := range ids {
 		args[i] = l
 	}
 	return fmt.Sprintf(" AND %s IN (%s)", col, ph), args
 }
 
-func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "items.view"); err != nil {
+// locFilter limits stock rows to the locations a person may see.
+func locFilter(a *Access, col string) (string, []any) {
+	if a.Full() || len(a.Locations) == 0 {
+		return "", nil
+	}
+	return inList(col, a.allLocs)
+}
+
+// itemFilter limits items to the categories (and own assets) a person may see.
+func itemFilter(a *Access, alias string) (string, []any) {
+	cond, args := "", []any{}
+	if !a.Full() && len(a.Categories) > 0 {
+		c, ar := inList(alias+".category_id", a.Categories)
+		cond, args = c, ar
+	}
+	if a.ownOnly() {
+		cond += " AND " + alias + ".assigned_user_id=?"
+		args = append(args, a.ID)
+	}
+	return cond, args
+}
+
+func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "items.view"); err != nil {
 		return err
 	}
 	qv := r.URL.Query()
-	stockCond, stockArgs := locFilter(u, "s.location_id")
+	stockCond, stockArgs := locFilter(a, "s.location_id")
 	if loc, _ := strconv.ParseInt(qv.Get("location"), 10, 64); loc > 0 {
-		if !u.CanLocation(loc) {
+		if !a.CanLocation(loc) {
 			return forbidden("You don't have access to that location.")
 		}
-		stockCond, stockArgs = " AND s.location_id=?", []any{loc}
+		stockCond, stockArgs = inList("s.location_id", expandLocations(s.DB, a.ProjectID, []int64{loc}))
 	}
-	where := []string{"i.archived=?"}
+	where := []string{"i.project_id=?", "i.archived=?"}
 	args := append([]any{}, stockArgs...)
-	args = append(args, qv.Get("archived") == "1")
+	args = append(args, stockArgs...)
+	args = append(args, a.ProjectID, qv.Get("archived") == "1")
 	if q := strings.TrimSpace(qv.Get("q")); q != "" {
 		like := "%" + q + "%"
-		where = append(where, "(i.name LIKE ? OR i.sku LIKE ? OR i.barcode LIKE ? OR i.description LIKE ? OR i.custom LIKE ?)")
-		args = append(args, like, like, like, like, like)
+		where = append(where, "(i.name LIKE ? OR i.sku LIKE ? OR i.barcode LIKE ? OR i.serial LIKE ? OR i.brand LIKE ? OR i.model LIKE ? OR i.assigned_to LIKE ? OR i.description LIKE ? OR i.custom LIKE ?)")
+		args = append(args, like, like, like, like, like, like, like, like, like)
 	}
 	if cat, _ := strconv.ParseInt(qv.Get("category"), 10, 64); cat > 0 {
 		where = append(where, "i.category_id=?")
 		args = append(args, cat)
 	}
-	inner := `SELECT ` + itemCols + `, COALESCE((SELECT SUM(s.qty) FROM stock s WHERE s.item_id=i.id` + stockCond + `),0) AS qty
-		FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE ` + strings.Join(where, " AND ")
+	for _, f := range []string{"status", "condition"} {
+		if v := qv.Get(f); v != "" {
+			where = append(where, "i."+f+"=?")
+			args = append(args, v)
+		}
+	}
+	if qv.Get("faulty") == "1" {
+		where = append(where, "i.condition IN ('not_working','partial')")
+	}
+	if qv.Get("mine") == "1" {
+		where = append(where, "i.assigned_user_id=?")
+		args = append(args, a.ID)
+	}
+	fc, fa := itemFilter(a, "i")
+	inner := `SELECT ` + itemCols + `,
+		COALESCE((SELECT SUM(s.qty) FROM stock s WHERE s.item_id=i.id` + stockCond + `),0) AS qty,
+		COALESCE((SELECT l.id FROM stock s JOIN locations l ON l.id=s.location_id WHERE s.item_id=i.id AND s.qty>0` + stockCond + ` ORDER BY s.qty DESC LIMIT 1),0) AS loc
+		FROM items i LEFT JOIN categories c ON c.id=i.category_id WHERE ` + strings.Join(where, " AND ") + fc
+	args = append(args, fa...)
 	outer := `SELECT * FROM (` + inner + `) x WHERE 1=1`
 	if qv.Get("location") != "" {
 		outer += ` AND EXISTS(SELECT 1 FROM stock s WHERE s.item_id=x.id AND s.qty<>0` + stockCond + `)`
@@ -118,9 +204,9 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, u *User
 	if qv.Get("low") == "1" {
 		outer += ` AND x.reorder_level>0 AND x.qty<=x.reorder_level`
 	}
-	order := map[string]string{"name": "x.name COLLATE NOCASE", "qty": "x.qty", "sku": "x.sku COLLATE NOCASE", "updated": "x.updated_at DESC", "category": "x.category_id"}[qv.Get("sort")]
+	order := map[string]string{"name": "x.name COLLATE NOCASE", "qty": "x.qty", "sku": "x.sku COLLATE NOCASE", "updated": "x.updated_at DESC"}[qv.Get("sort")]
 	if order == "" {
-		order = "x.name COLLATE NOCASE"
+		order = "x.name COLLATE NOCASE, x.id"
 	}
 	var total int
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM (`+outer+`)`, args...).Scan(&total); err != nil {
@@ -135,15 +221,30 @@ func (s *Server) handleListItems(w http.ResponseWriter, r *http.Request, u *User
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	items := []itemOut{}
+	type pending struct {
+		it  *itemRow
+		qty float64
+		loc int64
+	}
+	var list []pending
 	for rows.Next() {
-		var qty float64
-		it, err := scanItem(rows, &qty)
+		var p pending
+		it, err := scanItem(rows, &p.qty, &p.loc)
 		if err != nil {
+			rows.Close()
 			return err
 		}
-		items = append(items, present(u, it, qty))
+		p.it = it
+		list = append(list, p)
+	}
+	rows.Close()
+	items := []itemOut{}
+	for _, p := range list {
+		o := present(a, p.it, p.qty)
+		if p.it.IsAsset && p.loc != 0 {
+			o.Location = locationPath(s.DB, p.loc)
+		}
+		items = append(items, o)
 	}
 	writeJSON(w, 200, map[string]any{"items": items, "total": total})
 	return nil
@@ -155,73 +256,99 @@ type stockAt struct {
 	Qty        float64 `json:"qty"`
 }
 
-func (s *Server) itemStock(u *User, id int64) ([]stockAt, float64, error) {
-	cond, args := locFilter(u, "s.location_id")
-	rows, err := s.DB.Query(`SELECT s.location_id, l.name, s.qty FROM stock s JOIN locations l ON l.id=s.location_id
-		WHERE s.item_id=?`+cond+` AND (s.qty<>0 OR l.archived=0) ORDER BY l.name`, append([]any{id}, args...)...)
+func (s *Server) itemStock(a *Access, id int64) ([]stockAt, float64, error) {
+	cond, args := locFilter(a, "s.location_id")
+	rows, err := s.DB.Query(`SELECT s.location_id, s.qty FROM stock s JOIN locations l ON l.id=s.location_id
+		WHERE s.item_id=? AND s.qty<>0`+cond, append([]any{id}, args...)...)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	out := []stockAt{}
+	var out []stockAt
 	var total float64
 	for rows.Next() {
 		var x stockAt
-		if err := rows.Scan(&x.LocationID, &x.Location, &x.Qty); err != nil {
+		if err := rows.Scan(&x.LocationID, &x.Qty); err != nil {
+			rows.Close()
 			return nil, 0, err
 		}
-		if x.Qty != 0 {
-			out = append(out, x)
-		}
+		out = append(out, x)
 		total += x.Qty
+	}
+	rows.Close()
+	for i := range out {
+		out[i].Location = locationPath(s.DB, out[i].LocationID)
+	}
+	if out == nil {
+		out = []stockAt{}
 	}
 	return out, total, nil
 }
 
-func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "items.view"); err != nil {
+func (s *Server) loadVisibleItem(a *Access, id int64) (*itemRow, error) {
+	it, err := getItem(s.DB, a.ProjectID, id)
+	if err != nil {
+		return nil, notFound("That item doesn't exist.")
+	}
+	if !canSeeItem(a, it) {
+		return nil, forbidden("You don't have access to this item.")
+	}
+	return it, nil
+}
+
+func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "items.view"); err != nil {
 		return err
 	}
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
 	}
-	it, err := getItem(s.DB, id)
+	it, err := s.loadVisibleItem(a, id)
 	if err != nil {
 		return err
 	}
-	stock, total, err := s.itemStock(u, id)
+	stock, total, err := s.itemStock(a, id)
 	if err != nil {
 		return err
 	}
-	moves, err := s.movements(u, "m.item_id=?", []any{id}, 100)
+	moves, err := s.movements(a, "m.item_id=?", []any{id}, 100)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"item": present(u, it, total), "stock": stock, "movements": moves})
+	out := present(a, it, total)
+	if it.IsAsset && len(stock) > 0 {
+		out.Location = stock[0].Location
+	}
+	tickets, err := s.tickets(a, "t.item_id=?", []any{id}, 50)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"item": out, "stock": stock, "movements": moves, "tickets": tickets})
 	return nil
 }
 
-// handleLookup finds an item by exact barcode or SKU, for barcode scanners.
-func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "items.view"); err != nil {
+// handleLookup finds an item by exact barcode, code or serial number, for barcode scanners.
+func (s *Server) handleLookup(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "items.view"); err != nil {
 		return err
 	}
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	if code == "" {
 		return notFound("No code given.")
 	}
+	fc, fa := itemFilter(a, "i")
 	var id int64
-	err := s.DB.QueryRow(`SELECT id FROM items WHERE archived=0 AND (barcode=? OR sku=?) ORDER BY barcode=? DESC LIMIT 1`, code, code, code).Scan(&id)
+	err := s.DB.QueryRow(`SELECT id FROM items i WHERE i.project_id=? AND i.archived=0 AND (i.barcode=? OR i.sku=? OR (i.serial<>'' AND i.serial=?))`+fc+` ORDER BY i.barcode=? DESC LIMIT 1`,
+		append(append([]any{a.ProjectID, code, code, code}, fa...), code)...).Scan(&id)
 	if err != nil {
-		return notFound("No item with that barcode or SKU.")
+		return notFound("No item with that barcode, code or serial number.")
 	}
-	it, err := getItem(s.DB, id)
+	it, err := getItem(s.DB, a.ProjectID, id)
 	if err != nil {
 		return err
 	}
-	stock, total, _ := s.itemStock(u, id)
-	writeJSON(w, 200, map[string]any{"item": present(u, it, total), "stock": stock})
+	stock, total, _ := s.itemStock(a, id)
+	writeJSON(w, 200, map[string]any{"item": present(a, it, total), "stock": stock})
 	return nil
 }
 
@@ -232,6 +359,8 @@ type moveOut struct {
 	ItemSKU    string  `json:"item_sku"`
 	Unit       string  `json:"unit"`
 	Type       string  `json:"type"`
+	FromID     *int64  `json:"-"`
+	ToID       *int64  `json:"-"`
 	From       *string `json:"from"`
 	To         *string `json:"to"`
 	Qty        float64 `json:"qty"`
@@ -242,16 +371,19 @@ type moveOut struct {
 	CreatedAt  string  `json:"created_at"`
 }
 
-func (s *Server) movements(u *User, cond string, args []any, limit int) ([]moveOut, error) {
-	q := `SELECT m.id, m.item_id, i.name, COALESCE(i.sku,''), i.unit, m.type, lf.name, lt.name, m.qty, m.note, m.reference, us.name, ap.name, m.created_at
+func (s *Server) movements(a *Access, cond string, args []any, limit int) ([]moveOut, error) {
+	q := `SELECT m.id, m.item_id, i.name, COALESCE(i.sku,''), i.unit, m.type, m.from_location, m.to_location, m.qty, m.note, m.reference, us.name, ap.name, m.created_at
 		FROM movements m JOIN items i ON i.id=m.item_id
-		LEFT JOIN locations lf ON lf.id=m.from_location LEFT JOIN locations lt ON lt.id=m.to_location
 		LEFT JOIN users us ON us.id=m.user_id LEFT JOIN users ap ON ap.id=m.approved_by
-		WHERE ` + cond
-	if !u.IsOwner && len(u.Locations) > 0 {
-		c1, a1 := locFilter(u, "m.from_location")
-		c2, a2 := locFilter(u, "m.to_location")
-		q += ` AND ((1=1` + c1 + `) OR (1=1` + c2 + `))`
+		WHERE m.project_id=? AND ` + cond
+	args = append([]any{a.ProjectID}, args...)
+	fc, fa := itemFilter(a, "i")
+	q += fc
+	args = append(args, fa...)
+	if !a.Full() && len(a.Locations) > 0 {
+		c1, a1 := inList("m.from_location", a.allLocs)
+		c2, a2 := inList("m.to_location", a.allLocs)
+		q += ` AND ((1=1` + c1 + `) OR (1=1` + c2 + `) OR (m.from_location IS NULL AND m.to_location IS NULL))`
 		args = append(append(args, a1...), a2...)
 	}
 	q += ` ORDER BY m.id DESC LIMIT ?`
@@ -259,20 +391,35 @@ func (s *Server) movements(u *User, cond string, args []any, limit int) ([]moveO
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []moveOut{}
 	for rows.Next() {
 		var m moveOut
-		if err := rows.Scan(&m.ID, &m.ItemID, &m.ItemName, &m.ItemSKU, &m.Unit, &m.Type, &m.From, &m.To, &m.Qty, &m.Note, &m.Reference, &m.User, &m.ApprovedBy, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.ItemID, &m.ItemName, &m.ItemSKU, &m.Unit, &m.Type, &m.FromID, &m.ToID, &m.Qty, &m.Note, &m.Reference, &m.User, &m.ApprovedBy, &m.CreatedAt); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, m)
 	}
+	rows.Close()
+	names := map[int64]string{}
+	name := func(id *int64) *string {
+		if id == nil {
+			return nil
+		}
+		if _, ok := names[*id]; !ok {
+			names[*id] = locationPath(s.DB, *id)
+		}
+		n := names[*id]
+		return &n
+	}
+	for i := range out {
+		out[i].From, out[i].To = name(out[i].FromID), name(out[i].ToID)
+	}
 	return out, nil
 }
 
-func (s *Server) handleMovements(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "items.view"); err != nil {
+func (s *Server) handleMovements(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "items.view"); err != nil {
 		return err
 	}
 	qv := r.URL.Query()
@@ -286,22 +433,21 @@ func (s *Server) handleMovements(w http.ResponseWriter, r *http.Request, u *User
 		args = append(args, id)
 	}
 	if loc, _ := strconv.ParseInt(qv.Get("location"), 10, 64); loc > 0 {
-		cond += " AND (m.from_location=? OR m.to_location=?)"
-		args = append(args, loc, loc)
+		ids := expandLocations(s.DB, a.ProjectID, []int64{loc})
+		c1, a1 := inList("m.from_location", ids)
+		c2, a2 := inList("m.to_location", ids)
+		cond += " AND ((1=1" + c1 + ") OR (1=1" + c2 + "))"
+		args = append(append(args, a1...), a2...)
 	}
-	if from := qv.Get("from"); from != "" {
-		cond += " AND m.created_at>=?"
-		args = append(args, from)
-	}
-	if to := qv.Get("to"); to != "" {
-		cond += " AND m.created_at<?"
-		args = append(args, to)
+	if uid, _ := strconv.ParseInt(qv.Get("user"), 10, 64); uid > 0 {
+		cond += " AND m.user_id=?"
+		args = append(args, uid)
 	}
 	limit, _ := strconv.Atoi(qv.Get("limit"))
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	m, err := s.movements(u, cond, args, limit)
+	m, err := s.movements(a, cond, args, limit)
 	if err != nil {
 		return err
 	}
@@ -309,17 +455,21 @@ func (s *Server) handleMovements(w http.ResponseWriter, r *http.Request, u *User
 	return nil
 }
 
-func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, u *User) error {
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, a *Access) error {
 	out := map[string]any{}
-	if u.Can("items.view") {
-		cond, args := locFilter(u, "s.location_id")
-		var items, low int
+	if a.Can("items.view") {
+		cond, args := locFilter(a, "s.location_id")
+		fc, fa := itemFilter(a, "i")
+		var items, assets, low int
 		var units, value float64
-		s.DB.QueryRow(`SELECT COUNT(*) FROM items WHERE archived=0`).Scan(&items)
-		s.DB.QueryRow(`SELECT COALESCE(SUM(s.qty),0), COALESCE(SUM(s.qty*i.cost),0) FROM stock s JOIN items i ON i.id=s.item_id WHERE i.archived=0`+cond, args...).Scan(&units, &value)
+		s.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(COALESCE(c.kind,'')='asset'),0) FROM items i LEFT JOIN categories c ON c.id=i.category_id
+			WHERE i.project_id=? AND i.archived=0`+fc, append([]any{a.ProjectID}, fa...)...).Scan(&items, &assets)
+		s.DB.QueryRow(`SELECT COALESCE(SUM(s.qty),0), COALESCE(SUM(s.qty*i.cost),0) FROM stock s JOIN items i ON i.id=s.item_id
+			WHERE i.project_id=? AND i.archived=0`+cond+fc, append(append([]any{a.ProjectID}, args...), fa...)...).Scan(&units, &value)
 		lowRows, err := s.DB.Query(`SELECT * FROM (SELECT i.id, i.name, COALESCE(i.sku,''), i.unit, i.reorder_level,
 			COALESCE((SELECT SUM(s.qty) FROM stock s WHERE s.item_id=i.id`+cond+`),0) AS qty
-			FROM items i WHERE i.archived=0 AND i.reorder_level>0) WHERE qty<=reorder_level ORDER BY qty/reorder_level, name`, args...)
+			FROM items i WHERE i.project_id=? AND i.archived=0 AND i.reorder_level>0`+fc+`) WHERE qty<=reorder_level ORDER BY qty/reorder_level, name`,
+			append(append(append([]any{}, args...), a.ProjectID), fa...)...)
 		if err != nil {
 			return err
 		}
@@ -330,60 +480,115 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request, u *User
 			var reorder, qty float64
 			lowRows.Scan(&id, &name, &sku, &unit, &reorder, &qty)
 			low++
-			if len(lowList) < 10 {
+			if len(lowList) < 8 {
 				lowList = append(lowList, map[string]any{"id": id, "name": name, "sku": sku, "unit": unit, "reorder_level": reorder, "qty": qty})
 			}
 		}
 		lowRows.Close()
-		var locs int
-		s.DB.QueryRow(`SELECT COUNT(*) FROM locations WHERE archived=0`).Scan(&locs)
-		out["items"] = items
-		out["units"] = units
-		out["low_count"] = low
-		out["low"] = lowList
-		out["locations"] = locs
-		if u.Can("costs.view") {
+		out["items"], out["assets"], out["units"], out["low_count"], out["low"] = items, assets, units, low, lowList
+		if !a.Hides("cost") {
 			out["value"] = value
 		}
+		if assets > 0 {
+			counts := func(col string) map[string]int {
+				m := map[string]int{}
+				rows, err := s.DB.Query(`SELECT i.`+col+`, COUNT(*) FROM items i JOIN categories c ON c.id=i.category_id
+					WHERE i.project_id=? AND i.archived=0 AND c.kind='asset'`+fc+` GROUP BY 1`, append([]any{a.ProjectID}, fa...)...)
+				if err != nil {
+					return m
+				}
+				defer rows.Close()
+				for rows.Next() {
+					var k string
+					var n int
+					rows.Scan(&k, &n)
+					m[k] = n
+				}
+				return m
+			}
+			out["by_status"] = counts("status")
+			out["by_condition"] = counts("condition")
+			type catCount struct {
+				ID      int64  `json:"id"`
+				Name    string `json:"name"`
+				Total   int    `json:"total"`
+				Faulty  int    `json:"faulty"`
+				InStock int    `json:"in_stock"`
+			}
+			cats := []catCount{}
+			rows, err := s.DB.Query(`SELECT c.id, c.name, COUNT(i.id), COALESCE(SUM(i.condition IN ('not_working','partial')),0), COALESCE(SUM(i.status='in_stock'),0)
+				FROM categories c JOIN items i ON i.category_id=c.id AND i.archived=0 WHERE c.project_id=? AND c.kind='asset'`+fc+` GROUP BY c.id ORDER BY COUNT(i.id) DESC`,
+				append([]any{a.ProjectID}, fa...)...)
+			if err == nil {
+				for rows.Next() {
+					var c catCount
+					rows.Scan(&c.ID, &c.Name, &c.Total, &c.Faulty, &c.InStock)
+					cats = append(cats, c)
+				}
+				rows.Close()
+			}
+			out["asset_categories"] = cats
+		}
+		var openTickets int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM tickets t LEFT JOIN items i ON i.id=t.item_id WHERE t.project_id=? AND t.status NOT IN ('resolved','unrepairable')`, a.ProjectID).Scan(&openTickets)
+		out["open_tickets"] = openTickets
+		var locs int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM locations WHERE project_id=? AND archived=0 AND parent_id IS NULL`, a.ProjectID).Scan(&locs)
+		out["locations"] = locs
 		since := time.Now().UTC().AddDate(0, 0, -7).Format(time.RFC3339)
 		var moves7 int
-		s.DB.QueryRow(`SELECT COUNT(*) FROM movements WHERE created_at>=?`, since).Scan(&moves7)
+		s.DB.QueryRow(`SELECT COUNT(*) FROM movements WHERE project_id=? AND created_at>=?`, a.ProjectID, since).Scan(&moves7)
 		out["moves_7d"] = moves7
-		recent, err := s.movements(u, "1=1", nil, 12)
+		recent, err := s.movements(a, "1=1", nil, 10)
 		if err != nil {
 			return err
 		}
 		out["recent"] = recent
+		if a.ownOnly() || !a.Full() {
+			var mine int
+			s.DB.QueryRow(`SELECT COUNT(*) FROM items WHERE project_id=? AND archived=0 AND assigned_user_id=?`, a.ProjectID, a.ID).Scan(&mine)
+			out["mine"] = mine
+		}
 	}
 	var pending int
-	if u.IsOwner {
-		s.DB.QueryRow(`SELECT COUNT(*) FROM requests WHERE status='pending'`).Scan(&pending)
+	if a.Full() {
+		s.DB.QueryRow(`SELECT COUNT(*) FROM requests WHERE project_id=? AND status='pending'`, a.ProjectID).Scan(&pending)
 	} else {
-		s.DB.QueryRow(`SELECT COUNT(*) FROM requests WHERE status='pending' AND user_id=?`, u.ID).Scan(&pending)
+		s.DB.QueryRow(`SELECT COUNT(*) FROM requests WHERE project_id=? AND status='pending' AND user_id=?`, a.ProjectID, a.ID).Scan(&pending)
 	}
 	out["pending"] = pending
 	writeJSON(w, 200, out)
 	return nil
 }
 
-// handleMeta returns the lists the screens need: locations, categories, units.
-func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, u *User) error {
-	locs, err := s.listLocations(false)
+// handleMeta returns the lists the screens need: locations, categories, units, people.
+func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, a *Access) error {
+	locs, err := s.listLocations(a.ProjectID, false)
 	if err != nil {
 		return err
 	}
 	mine := []locationRow{}
 	for _, l := range locs {
-		if u.CanLocation(l.ID) {
+		if a.CanLocation(l.ID) {
 			mine = append(mine, l)
 		}
 	}
-	cats, err := s.listCategories()
+	cats, err := s.listCategories(a.ProjectID)
 	if err != nil {
 		return err
 	}
+	myCats := []categoryRow{}
+	for _, c := range cats {
+		id := c.ID
+		if a.CanCategory(&id) {
+			for i := range c.Fields {
+				c.Fields[i].Hidden = a.Hides(c.Fields[i].Key)
+			}
+			myCats = append(myCats, c)
+		}
+	}
 	units := []string{}
-	rows, _ := s.DB.Query(`SELECT DISTINCT unit FROM items ORDER BY unit`)
+	rows, _ := s.DB.Query(`SELECT DISTINCT unit FROM items WHERE project_id=? ORDER BY unit`, a.ProjectID)
 	for rows != nil && rows.Next() {
 		var x string
 		rows.Scan(&x)
@@ -392,57 +597,115 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, u *User) err
 	if rows != nil {
 		rows.Close()
 	}
-	var pending int
-	if u.IsOwner {
-		s.DB.QueryRow(`SELECT COUNT(*) FROM requests WHERE status='pending'`).Scan(&pending)
+	people := []map[string]any{}
+	if !a.Hides("assigned_to") {
+		prow, _ := s.DB.Query(`SELECT u.id, u.name FROM users u JOIN project_members m ON m.user_id=u.id WHERE m.project_id=? AND u.active=1 ORDER BY u.name COLLATE NOCASE`, a.ProjectID)
+		for prow != nil && prow.Next() {
+			var id int64
+			var name string
+			prow.Scan(&id, &name)
+			people = append(people, map[string]any{"id": id, "name": name})
+		}
+		if prow != nil {
+			prow.Close()
+		}
 	}
-	writeJSON(w, 200, map[string]any{"locations": mine, "all_locations": locs, "categories": cats, "units": units, "pending": pending})
+	var pending int
+	if a.Full() {
+		s.DB.QueryRow(`SELECT COUNT(*) FROM requests WHERE project_id=? AND status='pending'`, a.ProjectID).Scan(&pending)
+	}
+	writeJSON(w, 200, map[string]any{"locations": mine, "all_locations": locs, "categories": myCats, "units": units, "people": people, "pending": pending,
+		"statuses": assetStatuses, "conditions": assetConditions})
 	return nil
 }
 
-// ---- Locations & categories ----
+// ---- Locations: sites, and departments inside them ----
 
 type locationRow struct {
 	ID          int64   `json:"id"`
+	ParentID    *int64  `json:"parent_id"`
 	Name        string  `json:"name"`
+	Path        string  `json:"path"`
 	Description string  `json:"description"`
 	Archived    bool    `json:"archived"`
 	Items       int     `json:"items"`
 	Units       float64 `json:"units"`
 }
 
-func (s *Server) listLocations(withArchived bool) ([]locationRow, error) {
-	q := `SELECT l.id, l.name, l.description, l.archived,
+// locationPath gives "Site › Department".
+func locationPath(q queryer, id int64) string {
+	var parts []string
+	for i := 0; i < 5 && id != 0; i++ {
+		var name string
+		var parent sql.NullInt64
+		if err := q.QueryRow(`SELECT name, parent_id FROM locations WHERE id=?`, id).Scan(&name, &parent); err != nil {
+			break
+		}
+		parts = append([]string{name}, parts...)
+		id = parent.Int64
+	}
+	return strings.Join(parts, " › ")
+}
+
+func (s *Server) listLocations(pid int64, withArchived bool) ([]locationRow, error) {
+	q := `SELECT l.id, l.parent_id, l.name, l.description, l.archived,
 		(SELECT COUNT(*) FROM stock s JOIN items i ON i.id=s.item_id WHERE s.location_id=l.id AND s.qty<>0 AND i.archived=0),
 		(SELECT COALESCE(SUM(s.qty),0) FROM stock s JOIN items i ON i.id=s.item_id WHERE s.location_id=l.id AND i.archived=0)
-		FROM locations l`
+		FROM locations l WHERE l.project_id=?`
 	if !withArchived {
-		q += ` WHERE l.archived=0`
+		q += ` AND l.archived=0`
 	}
-	rows, err := s.DB.Query(q + ` ORDER BY l.archived, l.name COLLATE NOCASE`)
+	rows, err := s.DB.Query(q+` ORDER BY l.name COLLATE NOCASE`, pid)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []locationRow{}
+	all := []locationRow{}
 	for rows.Next() {
 		var l locationRow
-		if err := rows.Scan(&l.ID, &l.Name, &l.Description, &l.Archived, &l.Items, &l.Units); err != nil {
+		if err := rows.Scan(&l.ID, &l.ParentID, &l.Name, &l.Description, &l.Archived, &l.Items, &l.Units); err != nil {
+			rows.Close()
 			return nil, err
 		}
-		out = append(out, l)
+		all = append(all, l)
 	}
+	rows.Close()
+	// Order as a tree: each site followed by its departments.
+	byParent := map[int64][]locationRow{}
+	ids := map[int64]bool{}
+	for _, l := range all {
+		ids[l.ID] = true
+	}
+	for _, l := range all {
+		p := int64(0)
+		if l.ParentID != nil && ids[*l.ParentID] {
+			p = *l.ParentID
+		}
+		byParent[p] = append(byParent[p], l)
+	}
+	out := []locationRow{}
+	var walk func(p int64, prefix string, depth int)
+	walk = func(p int64, prefix string, depth int) {
+		if depth > 5 {
+			return
+		}
+		for _, l := range byParent[p] {
+			l.Path = prefix + l.Name
+			out = append(out, l)
+			walk(l.ID, l.Path+" › ", depth+1)
+		}
+	}
+	walk(0, "", 0)
 	return out, nil
 }
 
-func (s *Server) handleListLocations(w http.ResponseWriter, r *http.Request, u *User) error {
-	locs, err := s.listLocations(true)
+func (s *Server) handleListLocations(w http.ResponseWriter, r *http.Request, a *Access) error {
+	locs, err := s.listLocations(a.ProjectID, true)
 	if err != nil {
 		return err
 	}
 	out := []locationRow{}
 	for _, l := range locs {
-		if u.CanLocation(l.ID) {
+		if a.CanLocation(l.ID) {
 			out = append(out, l)
 		}
 	}
@@ -450,13 +713,50 @@ func (s *Server) handleListLocations(w http.ResponseWriter, r *http.Request, u *
 	return nil
 }
 
-func (s *Server) handleSaveLocation(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "setup.manage"); err != nil {
+// findOrCreateLocation finds "Site" or "Site › Department", creating what's missing.
+func findOrCreateLocation(q queryer, pid int64, site, dept string) (int64, bool, error) {
+	created := false
+	get := func(parent *int64, name string) (int64, error) {
+		var id int64
+		var err error
+		if parent == nil {
+			err = q.QueryRow(`SELECT id FROM locations WHERE project_id=? AND parent_id IS NULL AND name=?`, pid, name).Scan(&id)
+		} else {
+			err = q.QueryRow(`SELECT id FROM locations WHERE project_id=? AND parent_id=? AND name=?`, pid, *parent, name).Scan(&id)
+		}
+		if err == sql.ErrNoRows {
+			res, err := q.Exec(`INSERT INTO locations(project_id,parent_id,name) VALUES(?,?,?)`, pid, parent, name)
+			if err != nil {
+				return 0, err
+			}
+			created = true
+			return res.LastInsertId()
+		}
+		return id, err
+	}
+	site, dept = strings.TrimSpace(site), strings.TrimSpace(dept)
+	if site == "" {
+		site, dept = dept, ""
+	}
+	if site == "" {
+		return 0, false, nil
+	}
+	sid, err := get(nil, site)
+	if err != nil || dept == "" {
+		return sid, created, err
+	}
+	did, err := get(&sid, dept)
+	return did, created, err
+}
+
+func (s *Server) handleSaveLocation(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "setup.manage"); err != nil {
 		return err
 	}
 	var in struct {
 		Name, Description string
 		Archived          bool
+		ParentID          *int64 `json:"parent_id"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		return err
@@ -465,27 +765,45 @@ func (s *Server) handleSaveLocation(w http.ResponseWriter, r *http.Request, u *U
 	if in.Name == "" {
 		return bad("Every location needs a name.")
 	}
+	if in.ParentID != nil && *in.ParentID == 0 {
+		in.ParentID = nil
+	}
+	if in.ParentID != nil {
+		var n int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM locations WHERE id=? AND project_id=?`, *in.ParentID, a.ProjectID).Scan(&n)
+		if n == 0 {
+			return bad("That site doesn't exist.")
+		}
+	}
 	var id int64
 	var err error
 	if r.Method == http.MethodPost {
 		var res sql.Result
-		res, err = s.DB.Exec(`INSERT INTO locations(name,description) VALUES(?,?)`, in.Name, strings.TrimSpace(in.Description))
+		res, err = s.DB.Exec(`INSERT INTO locations(project_id,parent_id,name,description) VALUES(?,?,?,?)`, a.ProjectID, in.ParentID, in.Name, strings.TrimSpace(in.Description))
 		if err == nil {
 			id, _ = res.LastInsertId()
-			audit(s.DB, u.ID, "location.create", "location", id, "Added location "+in.Name)
+			audit(s.DB, a.ProjectID, a.ID, "location.create", "location", id, "Added location "+locationPath(s.DB, id))
 		}
 	} else {
 		if id, err = pathID(r, "id"); err != nil {
 			return err
 		}
-		_, err = s.DB.Exec(`UPDATE locations SET name=?, description=?, archived=? WHERE id=?`, in.Name, strings.TrimSpace(in.Description), in.Archived, id)
+		var n int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM locations WHERE id=? AND project_id=?`, id, a.ProjectID).Scan(&n)
+		if n == 0 {
+			return notFound("That location doesn't exist.")
+		}
+		if in.ParentID != nil && *in.ParentID == id {
+			return bad("A location can't be inside itself.")
+		}
+		_, err = s.DB.Exec(`UPDATE locations SET name=?, description=?, archived=?, parent_id=? WHERE id=?`, in.Name, strings.TrimSpace(in.Description), in.Archived, in.ParentID, id)
 		if err == nil {
-			audit(s.DB, u.ID, "location.update", "location", id, "Updated location "+in.Name)
+			audit(s.DB, a.ProjectID, a.ID, "location.update", "location", id, "Updated location "+locationPath(s.DB, id))
 		}
 	}
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return bad("There's already a location called " + in.Name + ".")
+			return bad("There's already a location called " + in.Name + " there.")
 		}
 		return err
 	}
@@ -498,17 +816,20 @@ type FieldDef struct {
 	Label   string   `json:"label"`
 	Type    string   `json:"type"` // text, number, date, choice
 	Choices []string `json:"choices,omitempty"`
+	Hidden  bool     `json:"hidden,omitempty"` // hidden from the person asking
 }
 
 type categoryRow struct {
 	ID     int64      `json:"id"`
 	Name   string     `json:"name"`
+	Kind   string     `json:"kind"` // stock or asset
 	Fields []FieldDef `json:"fields"`
 	Items  int        `json:"items"`
 }
 
-func (s *Server) listCategories() ([]categoryRow, error) {
-	rows, err := s.DB.Query(`SELECT c.id, c.name, c.fields, (SELECT COUNT(*) FROM items i WHERE i.category_id=c.id AND i.archived=0) FROM categories c ORDER BY c.name COLLATE NOCASE`)
+func (s *Server) listCategories(pid int64) ([]categoryRow, error) {
+	rows, err := s.DB.Query(`SELECT c.id, c.name, c.kind, c.fields, (SELECT COUNT(*) FROM items i WHERE i.category_id=c.id AND i.archived=0)
+		FROM categories c WHERE c.project_id=? ORDER BY c.name COLLATE NOCASE`, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +838,7 @@ func (s *Server) listCategories() ([]categoryRow, error) {
 	for rows.Next() {
 		var c categoryRow
 		var f string
-		if err := rows.Scan(&c.ID, &c.Name, &f, &c.Items); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &f, &c.Items); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(f), &c.Fields)
@@ -529,12 +850,19 @@ func (s *Server) listCategories() ([]categoryRow, error) {
 	return out, nil
 }
 
-func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request, u *User) error {
-	cats, err := s.listCategories()
+func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request, a *Access) error {
+	cats, err := s.listCategories(a.ProjectID)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"categories": cats})
+	out := []categoryRow{}
+	for _, c := range cats {
+		id := c.ID
+		if a.CanCategory(&id) {
+			out = append(out, c)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"categories": out})
 	return nil
 }
 
@@ -544,32 +872,23 @@ func fieldKey(label string) string {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
 			b.WriteRune(r)
-		case r == ' ' || r == '-' || r == '_':
+		case r == ' ' || r == '-' || r == '_' || r == '/':
 			b.WriteRune('_')
 		}
 	}
-	return strings.Trim(b.String(), "_")
+	k := b.String()
+	for strings.Contains(k, "__") {
+		k = strings.ReplaceAll(k, "__", "_")
+	}
+	return strings.Trim(k, "_")
 }
 
-func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "setup.manage"); err != nil {
-		return err
-	}
-	var in struct {
-		Name   string
-		Fields []FieldDef
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" {
-		return bad("Every category needs a name.")
-	}
+func cleanFields(in []FieldDef) ([]FieldDef, error) {
 	seen := map[string]bool{}
 	fields := []FieldDef{}
-	for _, f := range in.Fields {
+	for _, f := range in {
 		f.Label = strings.TrimSpace(f.Label)
+		f.Hidden = false
 		if f.Label == "" {
 			continue
 		}
@@ -577,7 +896,7 @@ func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, u *U
 			f.Key = fieldKey(f.Label)
 		}
 		if f.Key == "" || seen[f.Key] {
-			return bad("Each custom field needs a different name.")
+			return nil, bad("Each custom field needs a different name.")
 		}
 		seen[f.Key] = true
 		switch f.Type {
@@ -590,23 +909,56 @@ func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, u *U
 		}
 		fields = append(fields, f)
 	}
+	return fields, nil
+}
+
+func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "setup.manage"); err != nil {
+		return err
+	}
+	var in struct {
+		Name   string
+		Kind   string
+		Fields []FieldDef
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return bad("Every category needs a name.")
+	}
+	if in.Kind != "asset" {
+		in.Kind = "stock"
+	}
+	fields, err := cleanFields(in.Fields)
+	if err != nil {
+		return err
+	}
 	fj, _ := json.Marshal(fields)
 	var id int64
-	var err error
 	if r.Method == http.MethodPost {
 		var res sql.Result
-		res, err = s.DB.Exec(`INSERT INTO categories(name,fields) VALUES(?,?)`, in.Name, string(fj))
+		res, err = s.DB.Exec(`INSERT INTO categories(project_id,name,kind,fields) VALUES(?,?,?,?)`, a.ProjectID, in.Name, in.Kind, string(fj))
 		if err == nil {
 			id, _ = res.LastInsertId()
-			audit(s.DB, u.ID, "category.create", "category", id, "Added category "+in.Name)
+			audit(s.DB, a.ProjectID, a.ID, "category.create", "category", id, "Added category "+in.Name)
 		}
 	} else {
 		if id, err = pathID(r, "id"); err != nil {
 			return err
 		}
-		_, err = s.DB.Exec(`UPDATE categories SET name=?, fields=? WHERE id=?`, in.Name, string(fj), id)
+		var oldKind string
+		var items int
+		if err := s.DB.QueryRow(`SELECT kind, (SELECT COUNT(*) FROM items WHERE category_id=categories.id) FROM categories WHERE id=? AND project_id=?`, id, a.ProjectID).Scan(&oldKind, &items); err != nil {
+			return notFound("That category doesn't exist.")
+		}
+		if oldKind != in.Kind && items > 0 {
+			return bad("This category already has items, so it can't switch between stock and assets.")
+		}
+		_, err = s.DB.Exec(`UPDATE categories SET name=?, kind=?, fields=? WHERE id=?`, in.Name, in.Kind, string(fj), id)
 		if err == nil {
-			audit(s.DB, u.ID, "category.update", "category", id, "Updated category "+in.Name)
+			audit(s.DB, a.ProjectID, a.ID, "category.update", "category", id, "Updated category "+in.Name)
 		}
 	}
 	if err != nil {
@@ -619,8 +971,8 @@ func (s *Server) handleSaveCategory(w http.ResponseWriter, r *http.Request, u *U
 	return nil
 }
 
-func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "setup.manage"); err != nil {
+func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request, a *Access) error {
+	if err := requirePerm(a, "setup.manage"); err != nil {
 		return err
 	}
 	id, err := pathID(r, "id")
@@ -628,89 +980,22 @@ func (s *Server) handleDeleteCategory(w http.ResponseWriter, r *http.Request, u 
 		return err
 	}
 	var name string
-	if err := s.DB.QueryRow(`SELECT name FROM categories WHERE id=?`, id).Scan(&name); err != nil {
-		return err
+	var items int
+	if err := s.DB.QueryRow(`SELECT name, (SELECT COUNT(*) FROM items WHERE category_id=categories.id) FROM categories WHERE id=? AND project_id=?`, id, a.ProjectID).Scan(&name, &items); err != nil {
+		return notFound("That category doesn't exist.")
+	}
+	if items > 0 {
+		return bad(fmt.Sprintf("%s still has %d items. Move or delete them first.", name, items))
 	}
 	s.DB.Exec(`DELETE FROM categories WHERE id=?`, id)
-	audit(s.DB, u.ID, "category.delete", "category", id, "Deleted category "+name+" (its items are kept, uncategorised)")
+	audit(s.DB, a.ProjectID, a.ID, "category.delete", "category", id, "Deleted category "+name)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
 }
 
-// ---- Activity log, settings, backup ----
-
-func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requirePerm(u, "reports.view"); err != nil {
-		return err
-	}
-	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	if before <= 0 {
-		before = 1 << 62
-	}
-	rows, err := s.DB.Query(`SELECT a.id, a.action, a.details, a.created_at, u.name FROM audit a LEFT JOIN users u ON u.id=a.user_id WHERE a.id<? ORDER BY a.id DESC LIMIT 100`, before)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	type entry struct {
-		ID        int64   `json:"id"`
-		Action    string  `json:"action"`
-		Details   string  `json:"details"`
-		CreatedAt string  `json:"created_at"`
-		User      *string `json:"user"`
-	}
-	out := []entry{}
-	for rows.Next() {
-		var e entry
-		if err := rows.Scan(&e.ID, &e.Action, &e.Details, &e.CreatedAt, &e.User); err != nil {
-			return err
-		}
-		out = append(out, e)
-	}
-	writeJSON(w, 200, map[string]any{"entries": out})
-	return nil
-}
-
-func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *User) error {
-	writeJSON(w, 200, map[string]any{
-		"company":        getSetting(s.DB, "company", ""),
-		"currency":       getSetting(s.DB, "currency", "USD"),
-		"allow_negative": getSetting(s.DB, "allow_negative", "0") == "1",
-	})
-	return nil
-}
-
-func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requireOwner(u); err != nil {
-		return err
-	}
-	var in struct {
-		Company       string `json:"company"`
-		Currency      string `json:"currency"`
-		AllowNegative bool   `json:"allow_negative"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	if c := strings.TrimSpace(in.Company); c != "" {
-		setSetting(s.DB, "company", c)
-	}
-	if c := strings.TrimSpace(in.Currency); c != "" {
-		setSetting(s.DB, "currency", strings.ToUpper(c))
-	}
-	neg := "0"
-	if in.AllowNegative {
-		neg = "1"
-	}
-	setSetting(s.DB, "allow_negative", neg)
-	audit(s.DB, u.ID, "settings.update", "", 0, "Changed settings")
-	writeJSON(w, 200, map[string]bool{"ok": true})
-	return nil
-}
-
-// handleBackup sends the Owner a complete copy of the database.
+// handleBackup sends the Admin a complete copy of the database.
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requireOwner(u); err != nil {
+	if err := requireAdmin(u); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp("", "stockroom-backup")
@@ -722,7 +1007,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request, u *User) e
 	if _, err := s.DB.Exec(`VACUUM INTO ?`, path); err != nil {
 		return err
 	}
-	audit(s.DB, u.ID, "backup", "", 0, "Downloaded a backup")
+	audit(s.DB, 0, u.ID, "backup", "", 0, "Downloaded a backup")
 	name := "stockroom-backup-" + time.Now().Format("2006-01-02") + ".db"
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Content-Type", "application/octet-stream")

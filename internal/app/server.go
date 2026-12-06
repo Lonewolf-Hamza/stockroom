@@ -87,54 +87,84 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", s.wrapPublic(s.handleLogin))
 	mux.HandleFunc("POST /api/logout", s.wrapPublic(s.handleLogout))
 
-	// Signed in
+	// Signed in, not tied to a project
 	mux.HandleFunc("GET /api/me", s.auth(s.handleMe))
 	mux.HandleFunc("POST /api/me/password", s.auth(s.handleChangePassword))
-	mux.HandleFunc("GET /api/meta", s.auth(s.handleMeta))
-	mux.HandleFunc("GET /api/dashboard", s.auth(s.handleDashboard))
-
-	mux.HandleFunc("GET /api/items", s.auth(s.handleListItems))
-	mux.HandleFunc("GET /api/items/lookup", s.auth(s.handleLookup))
-	mux.HandleFunc("GET /api/items/{id}", s.auth(s.handleGetItem))
-	mux.HandleFunc("POST /api/items", s.auth(s.actionRoute("item.create", nil)))
-	mux.HandleFunc("PUT /api/items/{id}", s.auth(s.actionRoute("item.update", withID)))
-	mux.HandleFunc("DELETE /api/items/{id}", s.auth(s.actionRoute("item.delete", withID)))
-	mux.HandleFunc("POST /api/items/{id}/restore", s.auth(s.handleRestoreItem))
-
-	mux.HandleFunc("POST /api/stock/receive", s.auth(s.actionRoute("stock.receive", nil)))
-	mux.HandleFunc("POST /api/stock/issue", s.auth(s.actionRoute("stock.issue", nil)))
-	mux.HandleFunc("POST /api/stock/transfer", s.auth(s.actionRoute("stock.transfer", nil)))
-	mux.HandleFunc("POST /api/stock/adjust", s.auth(s.actionRoute("stock.adjust", nil)))
-	mux.HandleFunc("GET /api/movements", s.auth(s.handleMovements))
-
-	mux.HandleFunc("GET /api/locations", s.auth(s.handleListLocations))
-	mux.HandleFunc("POST /api/locations", s.auth(s.handleSaveLocation))
-	mux.HandleFunc("PUT /api/locations/{id}", s.auth(s.handleSaveLocation))
-	mux.HandleFunc("GET /api/categories", s.auth(s.handleListCategories))
-	mux.HandleFunc("POST /api/categories", s.auth(s.handleSaveCategory))
-	mux.HandleFunc("PUT /api/categories/{id}", s.auth(s.handleSaveCategory))
-	mux.HandleFunc("DELETE /api/categories/{id}", s.auth(s.handleDeleteCategory))
-
-	mux.HandleFunc("GET /api/requests", s.auth(s.handleListRequests))
-	mux.HandleFunc("POST /api/requests/{id}/approve", s.auth(s.handleApprove))
-	mux.HandleFunc("POST /api/requests/{id}/reject", s.auth(s.handleReject))
-	mux.HandleFunc("POST /api/requests/{id}/cancel", s.auth(s.handleCancelRequest))
-
+	mux.HandleFunc("GET /api/projects", s.auth(s.handleListProjects))
+	mux.HandleFunc("POST /api/projects", s.auth(s.handleCreateProject))
 	mux.HandleFunc("GET /api/users", s.auth(s.handleListUsers))
 	mux.HandleFunc("POST /api/users", s.auth(s.handleCreateUser))
 	mux.HandleFunc("PUT /api/users/{id}", s.auth(s.handleUpdateUser))
 	mux.HandleFunc("POST /api/users/{id}/password", s.auth(s.handleResetPassword))
-
-	mux.HandleFunc("GET /api/audit", s.auth(s.handleAudit))
-	mux.HandleFunc("GET /api/settings", s.auth(s.handleGetSettings))
-	mux.HandleFunc("PUT /api/settings", s.auth(s.handleSaveSettings))
+	mux.HandleFunc("GET /api/audit", s.auth(s.handleAuditAll))
 	mux.HandleFunc("GET /api/backup", s.auth(s.handleBackup))
 
-	mux.HandleFunc("POST /api/import/preview", s.auth(s.handleImportPreview))
-	mux.HandleFunc("POST /api/import", s.auth(s.actionRoute("data.import", nil)))
-	mux.HandleFunc("GET /api/import/template.xlsx", s.auth(s.handleImportTemplate))
-	mux.HandleFunc("GET /api/export/items.xlsx", s.auth(s.handleExportItems))
-	mux.HandleFunc("GET /api/export/movements.xlsx", s.auth(s.handleExportMovements))
+	// Inside one project: /api/p/{pid}/...
+	p := func(method, path string, h projHandler) {
+		mux.HandleFunc(method+" /api/p/{pid}"+path, s.proj(h))
+	}
+	p("GET", "/project", s.handleGetProject)
+	p("PUT", "/project", s.handleSaveProject)
+	p("GET", "/logo", s.handleGetLogo)
+	p("POST", "/logo", s.handleUploadLogo)
+	p("DELETE", "/logo", s.handleDeleteLogo)
+	p("GET", "/members", s.handleListMembers)
+	p("POST", "/members", s.handleAddMember)
+	p("PUT", "/members/{uid}", s.handleUpdateMember)
+	p("DELETE", "/members/{uid}", s.handleRemoveMember)
+	p("GET", "/audit", s.handleAudit)
+	p("GET", "/meta", s.handleMeta)
+	p("GET", "/dashboard", s.handleDashboard)
+
+	p("GET", "/items", s.handleListItems)
+	p("GET", "/items/lookup", s.handleLookup)
+	p("GET", "/items/{id}", s.handleGetItem)
+	p("POST", "/items", s.actionRoute("item.create", nil))
+	p("PUT", "/items/{id}", s.actionRoute("item.update", withID))
+	p("DELETE", "/items/{id}", s.actionRoute("item.delete", withID))
+	p("POST", "/items/{id}/restore", s.handleRestoreItem)
+	p("POST", "/items/{id}/assign", s.actionRoute("asset.assign", withID))
+
+	p("POST", "/stock/receive", s.actionRoute("stock.receive", nil))
+	p("POST", "/stock/issue", s.actionRoute("stock.issue", nil))
+	p("POST", "/stock/transfer", s.actionRoute("stock.transfer", nil))
+	p("POST", "/stock/adjust", s.actionRoute("stock.adjust", nil))
+	p("GET", "/movements", s.handleMovements)
+
+	p("GET", "/tickets", s.handleListTickets)
+	p("POST", "/tickets", s.handleCreateTicket)
+	p("PUT", "/tickets/{id}", s.handleUpdateTicket)
+
+	p("GET", "/locations", s.handleListLocations)
+	p("POST", "/locations", s.handleSaveLocation)
+	p("PUT", "/locations/{id}", s.handleSaveLocation)
+	p("GET", "/categories", s.handleListCategories)
+	p("POST", "/categories", s.handleSaveCategory)
+	p("PUT", "/categories/{id}", s.handleSaveCategory)
+	p("DELETE", "/categories/{id}", s.handleDeleteCategory)
+
+	p("GET", "/requests", s.handleListRequests)
+	p("POST", "/requests/{id}/approve", s.handleApprove)
+	p("POST", "/requests/{id}/reject", s.handleReject)
+	p("POST", "/requests/{id}/cancel", s.handleCancelRequest)
+
+	p("GET", "/contacts", s.handleListContacts)
+	p("POST", "/contacts", s.handleSaveContact)
+	p("PUT", "/contacts/{id}", s.handleSaveContact)
+	p("GET", "/invoices", s.handleListInvoices)
+	p("GET", "/invoices/{id}", s.handleGetInvoice)
+	p("POST", "/invoices", s.handleSaveInvoice)
+	p("PUT", "/invoices/{id}", s.handleSaveInvoice)
+	p("DELETE", "/invoices/{id}", s.handleDeleteInvoice)
+	p("POST", "/invoices/{id}/issue", s.actionRoute("invoice.issue", withID))
+	p("POST", "/invoices/{id}/void", s.actionRoute("invoice.void", withID))
+	p("POST", "/invoices/{id}/paid", s.handleInvoicePaid)
+
+	p("POST", "/import/preview", s.handleImportPreview)
+	p("POST", "/import", s.actionRoute("data.import", nil))
+	p("GET", "/import/template.xlsx", s.handleImportTemplate)
+	p("GET", "/export/items.xlsx", s.handleExportItems)
+	p("GET", "/export/movements.xlsx", s.handleExportMovements)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Unknown address."})
@@ -211,16 +241,41 @@ func (s *Server) auth(h handler) http.HandlerFunc {
 	}
 }
 
-func requirePerm(u *User, key string) error {
-	if !u.Can(key) {
-		return forbidden("You don't have permission to do this. Ask the Owner for access.")
+type projHandler func(w http.ResponseWriter, r *http.Request, a *Access) error
+
+// proj signs the person in and works out their access to the project in the address.
+func (s *Server) proj(h projHandler) http.HandlerFunc {
+	return s.auth(func(w http.ResponseWriter, r *http.Request, u *User) error {
+		pid, err := pathID(r, "pid")
+		if err != nil {
+			return err
+		}
+		a, err := loadAccess(s.DB, u, pid)
+		if err != nil {
+			return err
+		}
+		return h(w, r, a)
+	})
+}
+
+func requirePerm(a *Access, key string) error {
+	if !a.Can(key) {
+		return forbidden("You don't have permission to do this. Ask your manager for access.")
 	}
 	return nil
 }
 
-func requireOwner(u *User) error {
-	if !u.IsOwner {
-		return forbidden("Only the Owner can do this.")
+func requireAdmin(u *User) error {
+	if !u.IsAdmin {
+		return forbidden("Only the Admin can do this.")
+	}
+	return nil
+}
+
+// requireFull: the project manager or the Admin.
+func requireFull(a *Access) error {
+	if !a.Full() {
+		return forbidden("Only the project manager or the Admin can do this.")
 	}
 	return nil
 }
