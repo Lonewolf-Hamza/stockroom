@@ -104,6 +104,8 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "HTTPS certificate file (PEM)")
 	tlsKey := flag.String("tls-key", "", "HTTPS private key file (PEM)")
 	proxy := flag.Bool("behind-proxy", false, "trust X-Forwarded-For/-Proto from a reverse proxy (IIS, nginx, Caddy)")
+	resetPw := flag.String("reset-password", "", "give this username a new temporary password (for a forgotten Admin password) and exit")
+	backupTo := flag.String("backup", "", "write a complete backup to this file (a new .db file) and exit; for scheduled backups")
 	copyTo := flag.String("copy-to", "", "copy all data into another, empty database (e.g. mysql://…) and exit")
 	noBrowser := flag.Bool("no-browser", os.Getenv("STOCKROOM_NO_BROWSER") != "", "don't open a browser window on start (for servers)")
 	installSvc := flag.Bool("install-service", false, "Windows: install Stockroom as a service that starts with the computer")
@@ -175,6 +177,22 @@ func main() {
 	}
 	defer db.Close()
 
+	if *resetPw != "" {
+		pw, err := app.ResetPassword(db, *resetPw)
+		if err != nil {
+			fatal("%v", err)
+		}
+		fmt.Printf("\n  New temporary password for %s:  %s\n  They'll be asked to choose their own when they sign in.\n\n", *resetPw, pw)
+		return
+	}
+	if *backupTo != "" {
+		out := strings.NewReplacer("{date}", time.Now().Format("2006-01-02"), "{time}", time.Now().Format("150405")).Replace(*backupTo)
+		if err := app.Backup(db, out); err != nil {
+			fatal("Backup failed: %v", err)
+		}
+		fmt.Println("Backup written to", out)
+		return
+	}
 	if *copyTo != "" {
 		dst, err := app.Open(*copyTo)
 		if err != nil {

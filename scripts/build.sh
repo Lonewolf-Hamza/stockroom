@@ -9,6 +9,11 @@ build() { # os arch folder-name binary-name
   mkdir -p "$dir"
   CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$dir/$4" .
   cp docs/START-HERE.txt "$dir/"
+  mkdir -p "$dir/guides" && cp docs/*.md "$dir/guides/"
+  case $1 in
+    windows) cp deploy/windows/*.bat "$dir/" ;;
+    linux)   cp deploy/linux/install.sh deploy/linux/stockroom.service "$dir/" ;;
+  esac
   (cd dist && zip -qr "$3.zip" "$3")
   rm -rf "$dir"
   echo "  dist/$3.zip"

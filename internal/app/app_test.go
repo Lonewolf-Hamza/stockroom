@@ -568,3 +568,38 @@ func TestCopyData(t *testing.T) {
 		t.Fatalf("copy back: condition %q, next audit id %d", cond2, nextID)
 	}
 }
+
+func TestResetPassword(t *testing.T) {
+	s, url, admin, _ := setup(t)
+	_ = admin
+	pw, err := ResetPassword(s.DB, "Olivia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, url)
+	c.must("POST", "/api/login", map[string]any{"username": "olivia", "password": pw}, 200)
+	res := c.must("GET", "/api/me", nil, 200)
+	if !strings.Contains(fmt.Sprint(res), "must_change_password:true") {
+		t.Fatalf("should have to change the password: %v", res)
+	}
+	if _, err := ResetPassword(s.DB, "nobody"); err == nil {
+		t.Fatal("unknown user should fail")
+	}
+}
+
+func TestMySQLAddress(t *testing.T) {
+	cfg, err := mysqlConfig("mysql://stock:p%40ss%3Aw%2Frd%23@db.local/inv?tls=skip-verify")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.User != "stock" || cfg.Passwd != "p@ss:w/rd#" || cfg.Addr != "db.local:3306" || cfg.DBName != "inv" || cfg.TLSConfig != "skip-verify" {
+		t.Fatalf("%+v", cfg)
+	}
+	if _, err := mysqlConfig("mysql://stock@db.local"); err == nil {
+		t.Fatal("a missing database name should be refused")
+	}
+	got := toMySQL(`INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+	if got != "INSERT INTO settings(`key`,value) VALUES(?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)" {
+		t.Fatal(got)
+	}
+}
