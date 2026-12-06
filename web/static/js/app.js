@@ -10,28 +10,67 @@ import * as approvals from './pages/approvals.js';
 import * as team from './pages/team.js';
 import * as history from './pages/history.js';
 import * as settings from './pages/settings.js';
+import * as faults from './pages/faults.js';
+import * as invoices from './pages/invoices.js';
+import * as admin from './pages/admin.js';
 
-// Shared state for pages: the signed-in user and lookup lists.
-export const state = { me: null, levels: {}, meta: { locations: [], all_locations: [], categories: [], units: [], pending: 0 } };
+// Shared state: who is signed in, the current project, and lookup lists for it.
+export const state = {
+  me: null, projects: [], version: '',
+  pid: null, project: null, levels: {}, full: false, role: '', ownOnly: false, hidden: [],
+  meta: { locations: [], all_locations: [], categories: [], units: [], people: [], pending: 0, statuses: {}, conditions: {} },
+};
 
 export const can = (perm) => state.levels[perm] === 'allow';
 export const level = (perm) => state.levels[perm] || 'none';
-export const isOwner = () => !!state.me?.is_owner;
+export const isFull = () => state.full;
+export const isAdmin = () => !!state.me?.is_admin;
+export const hides = (field) => (field === 'cost' ? state.hidesCost : state.hidden.includes(field));
+
+// P builds an API path in the current project; L builds an app link in it.
+export const P = (path) => `/api/p/${state.pid}${path}`;
+export const L = (path = '') => `/p/${state.pid}${path}`;
 
 export async function refreshMeta() {
-  state.meta = await api.get('/api/meta');
+  state.meta = await api.get(P('/meta'));
   updatePendingBadge();
 }
 
+async function loadProject(pid) {
+  const r = await api.get(`/api/p/${pid}/project`);
+  state.pid = pid;
+  state.project = r.project;
+  state.levels = r.levels;
+  state.full = r.full;
+  state.role = r.role;
+  state.ownOnly = r.own_only;
+  state.hidden = r.hidden || [];
+  state.hidesCost = r.hides_cost;
+  setCurrency(r.project.currency);
+  await refreshMeta();
+  document.title = r.project.name + ' · Stockroom';
+}
+
+export async function reloadProject() {
+  await loadProject(state.pid);
+  main = null;
+}
+
 // ---- Routing ----
-const routes = [
-  ['/', dashboard.render],
+const projectRoutes = [
+  ['', dashboard.render],
   ['/items', items.renderList],
   ['/items/new', items.renderForm],
   ['/items/:id', items.renderDetail],
   ['/items/:id/edit', items.renderForm],
   ['/stock', stock.render],
   ['/stock/:mode', stock.render],
+  ['/faults', faults.render],
+  ['/invoices', invoices.renderList],
+  ['/invoices/new', invoices.renderForm],
+  ['/invoices/:id', invoices.renderView],
+  ['/invoices/:id/edit', invoices.renderForm],
+  ['/contacts', invoices.renderContacts],
   ['/locations', places.renderLocations],
   ['/categories', places.renderCategories],
   ['/import', importer.render],
@@ -40,8 +79,15 @@ const routes = [
   ['/history', history.render],
   ['/settings', settings.render],
 ];
+const globalRoutes = [
+  ['/', admin.renderHome],
+  ['/projects', admin.renderProjects],
+  ['/people', admin.renderPeople],
+  ['/log', admin.renderLog],
+  ['/account', settings.renderAccount],
+];
 
-function match(path) {
+function match(routes, path) {
   for (const [pattern, fn] of routes) {
     const pp = pattern.split('/'), xp = path.split('/');
     if (pp.length !== xp.length) continue;
@@ -51,42 +97,66 @@ function match(path) {
   return null;
 }
 
+const history_ = window.history;
 export function go(path, { replace = false } = {}) {
   if (replace) history_.replaceState(null, '', path);
   else history_.pushState(null, '', path);
   route();
 }
-const history_ = window.history;
 
-let main, renderSeq = 0;
+let main, shellFor, renderSeq = 0;
 
 async function route() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
   const query = new URLSearchParams(location.search);
+  if (path === '/setup' || path === '/login' || !state.me) return renderPublic(path, query);
+  if (state.me.must_change_password) return auth.renderForcePassword(document.getElementById('app'));
 
-  if (path === '/setup' || path === '/login' || !state.me) {
-    return renderPublic(path, query);
+  let fn, params, pid = null;
+  const pm = path.match(/^\/p\/(\d+)(\/.*)?$/);
+  if (pm) {
+    pid = Number(pm[1]);
+    const m = match(projectRoutes, pm[2] || '');
+    if (m) [fn, params] = m;
+  } else {
+    const m = match(globalRoutes, path);
+    if (m) [fn, params] = m;
   }
-  if (state.me.must_change_password) {
-    return auth.renderForcePassword(document.getElementById('app'));
-  }
-  if (!main) buildShell();
-  highlightNav(path);
-  document.body.classList.remove('nav-open');
-
-  const m = match(path);
   const seq = ++renderSeq;
-  clear(main).appendChild(spinner());
-  window.scrollTo(0, 0);
-  if (!m) {
-    clear(main).appendChild(h('div', { class: 'page' }, h('h1', null, 'Page not found'), h('p', null, h('a', { href: '/', 'data-link': true }, 'Go to the dashboard'))));
+
+  // Printable invoice: no app chrome.
+  if (pid && /^\/invoices\/\d+\/print$/.test(pm[2] || '')) {
+    main = null;
+    if (state.pid !== pid) await loadProject(pid);
+    return invoices.renderPrint(clear(document.getElementById('app')), Number(pm[2].split('/')[2]));
+  }
+
+  try {
+    if (pid && state.pid !== pid) { await loadProject(pid); main = null; }
+    if (!pid && state.pid && shellFor !== 'global') main = null;
+  } catch (e) {
+    state.pid = null;
+    main = null;
+    buildShell(null);
+    clear(main).append(h('div', { class: 'page' }, h('div', { class: 'notice error' }, icon('alert'), h('span', null, e.message)), h('a', { href: '/', 'data-link': true }, 'Go to your projects')));
     return;
   }
-  const [fn, params] = m;
+  if (!pid) state.pid = null;
+  if (!main) buildShell(pid);
+  highlightNav(path);
+  document.body.classList.remove('nav-open');
+  clear(main).appendChild(spinner());
+  window.scrollTo(0, 0);
+  if (!fn) {
+    clear(main).appendChild(h('div', { class: 'page' }, h('h1', null, 'Page not found'), h('p', null, h('a', { href: '/', 'data-link': true }, 'Go home'))));
+    return;
+  }
   const page = h('div', { class: 'page' });
+  // Pages pass optional parts as null or arrays; skip the empties instead of printing them.
+  page.append = (...kids) => { for (const k of kids.flat(Infinity)) if (k != null && k !== false) Element.prototype.append.call(page, k); };
   try {
     await fn(page, params, query);
-    if (seq !== renderSeq) return; // the person already went elsewhere
+    if (seq !== renderSeq) return;
     clear(main).appendChild(page);
   } catch (e) {
     if (seq !== renderSeq || e.status === 401) return;
@@ -106,64 +176,101 @@ async function renderPublic(path, query) {
 // ---- Shell: sidebar + content ----
 let pendingBadge;
 
-function navItems() {
+function projectNav() {
   const n = [
-    ['/', 'home', 'Dashboard', true],
-    ['/items', 'box', 'Items', can('items.view')],
+    ['', 'home', 'Dashboard', true],
+    ['/items', 'box', state.ownOnly ? 'My equipment' : 'Items & assets', can('items.view')],
     ['/stock', 'arrows', 'Stock in / out', ['stock.receive', 'stock.issue', 'stock.transfer', 'stock.adjust'].some((p) => level(p) !== 'none')],
+    ['/faults', 'alert', 'Faults & repairs', can('items.view') || can('tickets.create') || can('tickets.manage')],
+    ['/invoices', 'receipt', 'Invoices & bills', can('sales.view')],
     ['/history', 'clock', 'History', can('items.view') || can('reports.view')],
-    ['/locations', 'pin', 'Locations', can('items.view') || can('setup.manage')],
+    ['/locations', 'pin', 'Sites & locations', can('items.view') || can('setup.manage')],
     ['/categories', 'tag', 'Categories & fields', can('setup.manage')],
     ['/import', 'upload', 'Import from Excel', level('data.import') !== 'none'],
-    ['/approvals', 'inbox', isOwner() ? 'Approvals' : 'My requests', true],
-    ['/team', 'users', 'Team & access', isOwner()],
-    ['/settings', 'gear', 'Settings', true],
+    ['/approvals', 'inbox', isFull() ? 'Approvals' : 'My requests', true],
+    ['/team', 'users', 'Team & access', isFull()],
+    ['/settings', 'gear', 'Project settings', isFull()],
   ];
-  return n.filter((x) => x[3]);
+  return n.filter((x) => x[3]).map(([p, ic, label]) => [L(p), ic, label]);
 }
 
-function buildShell() {
+function globalNav() {
+  const n = [['/', 'grid', 'Projects']];
+  if (isAdmin()) n.push(['/people', 'users', 'People'], ['/log', 'clock', 'Activity log (all)']);
+  n.push(['/account', 'lock', 'My password']);
+  return n;
+}
+
+export function logoEl(p, size = 34) {
+  if (p?.has_logo) return h('img', { class: 'logo-img', src: `/api/p/${p.id}/logo?v=${logoVersion}`, alt: '', width: size, height: size });
+  return h('div', { class: 'logo', style: `width:${size}px;height:${size}px` }, (p?.name || 'S').slice(0, 1).toUpperCase());
+}
+let logoVersion = 1;
+export function bumpLogo() { logoVersion++; }
+
+function buildShell(pid) {
+  shellFor = pid ? 'project' : 'global';
   const root = clear(document.getElementById('app'));
-  const links = navItems().map(([href, ic, label]) => {
+  const links = (pid ? projectNav() : globalNav()).map(([href, ic, label]) => {
     const a = h('a', { href, 'data-link': true, class: 'nav-link' }, icon(ic), h('span', null, label));
-    if (href === '/approvals') { pendingBadge = h('span', { class: 'nav-count', hidden: true }); a.appendChild(pendingBadge); }
+    if (href.endsWith('/approvals')) { pendingBadge = h('span', { class: 'nav-count', hidden: true }); a.appendChild(pendingBadge); }
     return a;
   });
+  if (!pid) pendingBadge = null;
+
+  const switcherMenu = h('div', { class: 'switch-menu', hidden: true },
+    state.projects.map((p) => h('a', { href: `/p/${p.id}`, 'data-link': true, class: 'switch-item' + (p.id === pid ? ' on' : '') }, logoEl(p, 22), h('span', null, p.name))),
+    h('a', { href: '/', 'data-link': true, class: 'switch-item all' }, icon('grid', 16), h('span', null, isAdmin() ? 'All projects & admin' : 'All my projects')));
+  const switcher = h('button', { class: 'brand switch', type: 'button', 'aria-haspopup': 'true', onclick: (e) => { e.stopPropagation(); switcherMenu.hidden = !switcherMenu.hidden; } },
+    pid ? logoEl(state.project) : h('div', { class: 'logo' }, icon('box', 20)),
+    h('div', { class: 'brand-text' }, h('div', { class: 'brand-name' }, pid ? state.project.name : 'Stockroom'),
+      h('div', { class: 'brand-co' }, pid ? roleLabel() : (isAdmin() ? 'Admin' : 'Your projects'))),
+    icon('chevron', 16));
+  document.addEventListener('click', () => { switcherMenu.hidden = true; });
+
   const sidebar = h('nav', { class: 'sidebar', 'aria-label': 'Main' },
-    h('div', { class: 'brand' }, h('div', { class: 'logo' }, icon('box', 20)), h('div', null, h('div', { class: 'brand-name' }, 'Stockroom'), h('div', { class: 'brand-co' }, state.company || ''))),
-    h('div', { class: 'nav' }, links),
+    h('div', { class: 'switch-wrap' }, switcher, switcherMenu),
+    h('div', { class: 'nav' }, links,
+      pid && isAdmin() ? [h('div', { class: 'nav-sep' }, 'Admin'), ...globalNav().slice(0, 3).map(([href, ic, label]) => h('a', { href, 'data-link': true, class: 'nav-link' }, icon(ic), h('span', null, label)))] : null),
     h('div', { class: 'me' },
       h('div', { class: 'avatar' }, (state.me.name || '?').slice(0, 1).toUpperCase()),
-      h('div', { class: 'me-text' }, h('div', { class: 'me-name' }, state.me.name), h('div', { class: 'me-role' }, state.me.is_owner ? 'Owner' : state.me.username)),
-      h('button', { class: 'icon-btn', title: 'Sign out', 'aria-label': 'Sign out', onclick: logout }, icon('logout')),
-    ),
-  );
+      h('a', { class: 'me-text', href: '/account', 'data-link': true }, h('div', { class: 'me-name' }, state.me.name), h('div', { class: 'me-role' }, state.me.is_admin ? 'Admin' : state.me.username)),
+      h('button', { class: 'icon-btn', title: 'Sign out', 'aria-label': 'Sign out', onclick: logout }, icon('logout'))));
   const topbar = h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Menu', onclick: () => document.body.classList.toggle('nav-open') }, icon('menu')),
-    h('div', { class: 'brand-name' }, 'Stockroom'));
+    h('div', { class: 'brand-name' }, pid ? state.project.name : 'Stockroom'));
   main = h('main', { class: 'content', id: 'main' });
   root.append(sidebar, h('div', { class: 'scrim', onclick: () => document.body.classList.remove('nav-open') }), h('div', { class: 'main-col' }, topbar, main));
   updatePendingBadge();
 }
 
+function roleLabel() {
+  if (isAdmin()) return 'Admin';
+  if (state.role === 'manager') return 'Project manager';
+  return 'Member';
+}
+
 function highlightNav(path) {
-  document.querySelectorAll('.nav-link').forEach((a) => {
+  const links = [...document.querySelectorAll('.nav-link')];
+  let best = null;
+  for (const a of links) {
     const href = a.getAttribute('href');
-    a.classList.toggle('active', href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
-  });
+    const hit = path === href || (href !== '/' && !/^\/p\/\d+$/.test(href) && path.startsWith(href + '/'));
+    if (hit && (!best || href.length > best.getAttribute('href').length)) best = a;
+  }
+  links.forEach((a) => a.classList.toggle('active', a === best));
 }
 
 export function updatePendingBadge() {
   if (!pendingBadge) return;
   const n = state.meta.pending || 0;
-  pendingBadge.hidden = !(isOwner() && n > 0);
+  pendingBadge.hidden = !(isFull() && n > 0);
   pendingBadge.textContent = n;
 }
 
 async function logout() {
   await api.post('/api/logout').catch(() => {});
-  state.me = null;
-  main = null;
+  state.me = null; state.pid = null; main = null;
   go('/login');
 }
 
@@ -171,12 +278,8 @@ export async function loadMe() {
   try {
     const r = await api.get('/api/me');
     state.me = r.user;
-    state.levels = r.levels;
-    state.company = r.company;
+    state.projects = r.projects;
     state.version = r.version;
-    setCurrency(r.currency);
-    document.title = (r.company ? r.company + ' · ' : '') + 'Stockroom';
-    await refreshMeta();
     return true;
   } catch {
     state.me = null;
@@ -186,15 +289,21 @@ export async function loadMe() {
 
 // After signing in or setup.
 export async function enterApp(to = '/') {
-  main = null;
+  main = null; state.pid = null;
   await loadMe();
+  if (to === '/' && state.projects.length === 1 && !isAdmin()) to = `/p/${state.projects[0].id}`;
   go(to, { replace: true });
+}
+
+export async function refreshProjects() {
+  await loadMe();
+  main = null;
 }
 
 // Shared by pages: show the result of an action that may need approval.
 export function actionResult(res, doneMsg) {
   if (res._status === 202 || res.pending) {
-    toast('Sent to the Owner for approval.', 'pending');
+    toast('Sent for approval. Nothing changes until a manager approves it.', 'pending');
     return 'pending';
   }
   toast(doneMsg || 'Saved.');
@@ -215,5 +324,6 @@ setUnauthorizedHandler(() => {
 
 (async () => {
   await loadMe();
+  if (state.me && location.pathname === '/' && state.projects.length === 1 && !isAdmin()) history_.replaceState(null, '', `/p/${state.projects[0].id}`);
   route();
 })();

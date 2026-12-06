@@ -56,6 +56,11 @@ const P = {
   count: 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 14l2 2 4-4',
   lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
   barcode: 'M4 5v14M7 5v14M11 5v14M14 5v14M17 5v14M20 5v14',
+  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  chevron: 'M8 10l4 4 4-4',
+  print: 'M7 9V3h10v6M7 17H5a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5a1 1 0 0 1-1 1h-2M7 14h10v7H7z',
+  image: 'M4 5h16v14H4zM4 15l4-4 5 5M14 13l2-2 4 4M15 8.5h.01',
 };
 
 export function icon(name, size = 18) {
@@ -113,7 +118,7 @@ export function timeAgo(s) {
   return fmtDate(s, false);
 }
 
-export const MOVE_LABEL = { receive: 'Received', issue: 'Taken out', transfer: 'Moved', adjust: 'Count correction', import: 'Imported' };
+export const MOVE_LABEL = { receive: 'Received', issue: 'Taken out', transfer: 'Moved', adjust: 'Count correction', import: 'Imported', status: 'Update' };
 
 // ---- Toasts ----
 export function toast(msg, kind = 'ok') {
