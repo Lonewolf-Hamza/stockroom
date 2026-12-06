@@ -495,6 +495,10 @@ func runInvoiceIssue(c *actionCtx, payload json.RawMessage) (any, string, error)
 	}
 	var loc int64
 	if needsLoc {
+		if inv.LocationID == nil && c.actor.Off("locations") {
+			main := mainLocation(c.tx, c.pid())
+			inv.LocationID = &main
+		}
 		if inv.LocationID == nil {
 			return nil, "", bad("Choose which location the stock " + map[string]string{"sale": "goes out of", "purchase": "comes into"}[inv.Kind] + ".")
 		}

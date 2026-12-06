@@ -1,7 +1,7 @@
 // Import from Excel / CSV: upload, check each sheet, import. Each sheet becomes a category.
 import { h, clear, icon, select, fmtQty, toast, emptyState, badge } from '../ui.js';
 import { api, download } from '../api.js';
-import { state, level, refreshMeta, actionResult, P, L } from '../app.js';
+import { state, level, refreshMeta, actionResult, P, L, kindLabel, KINDS } from '../app.js';
 
 export async function render(page) {
   if (level('data.import') === 'none') throw new Error("You don't have permission to import. Ask your project manager for access.");
@@ -127,9 +127,9 @@ function stepSheets(body, file, p, headerRows, keep) {
         h('tbody', null, s.rows.slice(0, 5).map((r) => h('tr', null, r.map((c) => h('td', null, c))))))));
     const name = h('input', { value: s.category, 'aria-label': 'Category name', oninput: (e) => { s.category = e.target.value; tag(); } });
     const ex = h('span');
-    const tag = () => { const c = existing.get(s.category.trim().toLowerCase()); clear(ex).append(c ? badge('adds to existing ' + (c.kind === 'asset' ? 'equipment' : 'stock') + ' category', 'gray') : badge('new category', 'blue')); };
+    const tag = () => { const c = existing.get(s.category.trim().toLowerCase()); clear(ex).append(c ? badge(`adds to existing ${kindLabel(c.kind)} category`, 'gray') : badge('new category', 'blue')); };
     tag();
-    const kind = select([['asset', 'Equipment (one by one)'], ['stock', 'Stock (quantities)']], s.kind, { 'aria-label': 'Kind', onchange: (e) => { s.kind = e.target.value; } });
+    const kind = select(KINDS.map((k) => [k, `${kindLabel(k)} (${k === 'asset' ? 'one by one' : k === 'stock' ? 'counted, kept' : 'counted, used up'})`]), s.kind, { 'aria-label': 'Kind', onchange: (e) => { s.kind = e.target.value; } });
     const on = h('input', { type: 'checkbox', checked: s.on, onchange: (e) => { s.on = e.target.checked; card.classList.toggle('dim', !s.on); check(); } });
     const card = h('div', { class: 'card sheet' + (s.on ? '' : ' dim') },
       h('div', { class: 'sheet-head' },

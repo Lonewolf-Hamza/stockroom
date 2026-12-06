@@ -452,6 +452,10 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 	}
 	im := &importer{c: c, matched: map[int64]bool{}, catIDs: map[string]int64{}, catKind: map[int64]string{}, locIDs: map[string]int64{}, people: map[string]int64{}, updateExisting: in.UpdateExisting}
 	c.tx.QueryRow(`SELECT id FROM locations WHERE project_id=? AND archived=0 ORDER BY parent_id IS NOT NULL, id LIMIT 1`, c.pid()).Scan(&im.defaultLoc)
+	noLocations := c.actor.Off("locations")
+	if noLocations {
+		im.defaultLoc = mainLocation(c.tx, c.pid())
+	}
 	prow, _ := c.tx.Query(`SELECT u.id, u.name FROM users u JOIN project_members m ON m.user_id=u.id WHERE m.project_id=?`, c.pid())
 	for prow != nil && prow.Next() {
 		var id int64
@@ -468,8 +472,8 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 	}
 	for si, sh := range in.Sheets {
 		kind := "stock"
-		if sh.Kind == "asset" {
-			kind = "asset"
+		if validKind(sh.Kind) {
+			kind = sh.Kind
 		}
 		if cn := strings.TrimSpace(sh.Category); cn != "" && len(sh.Fields) > 0 {
 			id, err := im.category(cn, kind)
@@ -481,6 +485,9 @@ func runImport(c *actionCtx, payload json.RawMessage) (any, string, error) {
 		for ri, row := range sh.Rows {
 			if row.Category == "" {
 				row.Category = strings.TrimSpace(sh.Category)
+			}
+			if noLocations {
+				row.Site, row.Location = "", "" // everything goes in the one place
 			}
 			if err := im.row(row, kind); err != nil {
 				where := fmt.Sprintf("Row %d", ri+1)

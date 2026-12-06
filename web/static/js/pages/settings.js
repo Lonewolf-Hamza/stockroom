@@ -1,6 +1,6 @@
 import { h, icon, field, toast, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
-import { state, isFull, isAdmin, reloadProject, refreshProjects, bumpLogo, logoEl, go, P, L } from '../app.js';
+import { state, isFull, isAdmin, reloadProject, refreshProjects, bumpLogo, logoEl, go, P, L, KINDS, KIND_HELP } from '../app.js';
 
 // Project settings: name, logo, invoice details. For the project's manager and the Admin.
 export async function render(page) {
@@ -53,6 +53,8 @@ export async function render(page) {
   field('Note at the bottom of invoices', footer),
   h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'))));
 
+  page.append(featuresCard(save, p), kindsCard(save, p));
+
   if (isAdmin()) {
     page.append(h('div', { class: 'card danger-zone' },
       h('h2', null, p.archived ? 'Restore this project' : 'Archive this project'),
@@ -62,6 +64,50 @@ export async function render(page) {
         try { await save({ archived: !p.archived }); await refreshProjects(); toast(p.archived ? 'Project restored.' : 'Project archived.'); go('/projects'); } catch (ex) { toast(ex.message, 'error'); }
       } }, p.archived ? 'Restore project' : 'Archive project')));
   }
+}
+
+// Features: switch off what this project doesn't use. It disappears for everyone in the project.
+function featuresCard(save, p) {
+  const defs = state.projectFeatures || [];
+  const boxes = defs.map((f) => ({ key: f.key, box: h('input', { type: 'checkbox', checked: !p.features_off.includes(f.key) }), f }));
+  return h('form', { class: 'card form', onsubmit: async (e) => {
+    e.preventDefault();
+    const off = boxes.filter((b) => !b.box.checked).map((b) => b.key);
+    try {
+      await save({ features_off: off });
+      await reloadProject();
+      toast('Features saved.');
+      go(L('/settings'), { replace: true });
+    } catch (ex) { toast(ex.message, 'error'); }
+  } },
+  h('h2', null, 'Features'),
+  h('p', { class: 'muted' }, 'Untick what this project doesn\'t use. It disappears from the menu for everyone in the project, you included. Nothing is deleted: tick it again to bring it all back.'),
+  boxes.map(({ box, f }) => h('label', { class: 'check feature' }, box, h('span', null, h('span', { class: 'strong' }, f.label), h('span', { class: 'muted small block' }, f.help)))),
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save features')));
+}
+
+// Kinds of item: the project's own names for assets, stock and accessories.
+function kindsCard(save, p) {
+  const inputs = KINDS.map((k) => h('input', { value: p.kind_labels[k], maxlength: 30, required: true, 'aria-label': 'Name for ' + k }));
+  return h('form', { class: 'card form', onsubmit: async (e) => {
+    e.preventDefault();
+    const labels = {};
+    KINDS.forEach((k, i) => { labels[k] = inputs[i].value; });
+    try {
+      await save({ kind_labels: labels });
+      await reloadProject();
+      toast('Names saved.');
+      go(L('/settings'), { replace: true });
+    } catch (ex) { toast(ex.message, 'error'); }
+  } },
+  h('h2', null, 'Kinds of item'),
+  h('p', { class: 'muted' }, 'Every category is one of three kinds. Call them what your team calls them.'),
+  h('div', { class: 'grid3' }, KINDS.map((k, i) => field(defaultKind(k), inputs[i], KIND_HELP[k]))),
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save names')));
+}
+
+function defaultKind(k) {
+  return { asset: 'One by one (assets)', stock: 'Counted, kept (stock / spares)', consumable: 'Counted, used up (accessories)' }[k];
 }
 
 // My account: change password, and how others connect.

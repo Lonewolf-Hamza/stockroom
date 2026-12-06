@@ -172,7 +172,9 @@ var mysqlSchema = []string{
   logo MEDIUMBLOB,
   logo_type VARCHAR(100) NOT NULL DEFAULT '',
   archived TINYINT NOT NULL DEFAULT 0,
-  created_at VARCHAR(40) NOT NULL)`,
+  created_at VARCHAR(40) NOT NULL,
+  features_off TEXT NOT NULL DEFAULT ('[]'),
+  kind_labels TEXT NOT NULL DEFAULT ('{}'))`,
 	`CREATE TABLE project_members(
   project_id BIGINT NOT NULL,
   user_id BIGINT NOT NULL,
@@ -376,6 +378,8 @@ const mysqlSecurityQuestions = `CREATE TABLE security_questions(
 // after the first MySQL release needs a matching entry here.
 var mysqlUpgrades = map[int][]string{
 	2: {mysqlSecurityQuestions + ` ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`},
+	3: {"ALTER TABLE projects ADD COLUMN features_off TEXT NOT NULL DEFAULT ('[]')",
+		"ALTER TABLE projects ADD COLUMN kind_labels TEXT NOT NULL DEFAULT ('{}')"},
 }
 
 func migrateMySQL(db *DB) error {

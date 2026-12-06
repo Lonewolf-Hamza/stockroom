@@ -95,10 +95,11 @@ func (s *Server) sessionUser(r *http.Request) (*User, error) {
 // loadAccess works out what a person may do in a project. Returns not-found if they aren't in it.
 func loadAccess(q queryer, u *User, pid int64) (*Access, error) {
 	var archived bool
-	if err := q.QueryRow(`SELECT archived FROM projects WHERE id=?`, pid).Scan(&archived); err != nil {
+	var featuresOff string
+	if err := q.QueryRow(`SELECT archived, features_off FROM projects WHERE id=?`, pid).Scan(&archived, &featuresOff); err != nil {
 		return nil, notFound("That project doesn't exist.")
 	}
-	a := &Access{User: u, ProjectID: pid}
+	a := &Access{User: u, ProjectID: pid, off: parseFeaturesOff(featuresOff)}
 	if u.IsAdmin {
 		a.Role = "admin"
 		a.Perms = Perms{}
@@ -116,6 +117,9 @@ func loadAccess(q queryer, u *User, pid int64) (*Access, error) {
 	json.Unmarshal([]byte(hidden), &a.Hidden)
 	if a.Perms == nil {
 		a.Perms = Perms{}
+	}
+	if a.Off("locations") {
+		a.Locations = nil // with one place for everything, a limit to certain sites means nothing
 	}
 	if len(a.Locations) > 0 {
 		a.allLocs = expandLocations(q, pid, a.Locations)

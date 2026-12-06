@@ -1,6 +1,6 @@
 import { h, icon, fmtQty, fmtMoney, timeAgo, emptyState, MOVE_LABEL } from '../ui.js';
 import { api } from '../api.js';
-import { state, can, level, isFull, P, L } from '../app.js';
+import { state, can, level, isFull, P, L, on, kindLabel } from '../app.js';
 
 export async function render(page) {
   const d = await api.get(P('/dashboard'));
@@ -32,18 +32,23 @@ export async function render(page) {
       h('div', { class: 'steps' },
         level('data.import') !== 'none' ? step('upload', 'Import your Excel workbook', 'Each sheet becomes a type of equipment, with its own columns.', L('/import')) : null,
         level('items.create') !== 'none' ? step('plus', 'Add an item', 'Stock you count, or equipment you track one by one.', L('/items/new')) : null,
-        can('setup.manage') ? step('pin', 'Set up your sites', 'Offices, warehouses, departments: wherever things are kept.', L('/locations')) : null,
+        can('setup.manage') && on('locations') ? step('pin', 'Set up your sites', 'Offices, warehouses, departments: wherever things are kept.', L('/locations')) : null,
         isFull() ? step('users', 'Add your team', 'Decide who can see, change or approve what.', L('/team')) : null)));
     return;
   }
 
-  const stockItems = d.items - (d.assets || 0);
+  const stockItems = d.items - (d.assets || 0); // everything counted: stock and accessories
+  const consumables = d.consumables || 0;
+  const spares = stockItems - consumables;
+  const faulty = (d.by_condition?.not_working || 0) + (d.by_condition?.partial || 0);
   const stats = h('div', { class: 'stats' },
     state.ownOnly && d.mine != null ? stat('Assigned to me', fmtQty(d.mine), null, L('/items?mine=1')) : null,
-    d.assets ? stat('Equipment', fmtQty(d.assets), `${d.by_status?.deployed || 0} deployed · ${d.by_status?.in_stock || 0} in stock`, L('/items?kind=asset')) : null,
-    d.assets ? stat('Faulty', fmtQty((d.by_condition?.not_working || 0) + (d.by_condition?.partial || 0)),
-      `${d.open_tickets} open fault ticket${d.open_tickets === 1 ? '' : 's'}`, L('/items?faulty=1'), (d.by_condition?.not_working || 0) ? 'warn' : 'ok') : null,
-    stockItems > 0 ? stat('Stock items', fmtQty(stockItems), `${fmtQty(d.units)} units in stock`, L('/items?kind=stock')) : null,
+    d.assets ? stat(kindLabel('asset'), fmtQty(d.assets), `${d.by_status?.deployed || 0} deployed · ${d.by_status?.in_stock || 0} in stock`, L('/items?kind=asset')) : null,
+    d.assets ? stat('Faulty', fmtQty(faulty),
+      on('faults') ? `${d.open_tickets} open fault ticket${d.open_tickets === 1 ? '' : 's'}` : 'need attention', L('/items?faulty=1'), (d.by_condition?.not_working || 0) ? 'warn' : 'ok') : null,
+    spares > 0 ? stat(kindLabel('stock'), fmtQty(spares), `item${spares === 1 ? '' : 's'} kept in stock`, L('/items?kind=stock')) : null,
+    consumables > 0 ? stat(kindLabel('consumable'), fmtQty(consumables), `item${consumables === 1 ? '' : 's'} that get used up`, L('/items?kind=consumable')) : null,
+    stockItems > 0 ? stat('Units in stock', fmtQty(d.units), 'all counted items', L('/items?kind=counted')) : null,
     d.value != null ? stat('Value', fmtMoney(d.value), 'at cost') : null,
     stockItems > 0 ? stat('Low stock', fmtQty(d.low_count), d.low_count ? 'at or below reorder level' : 'all good', L('/items?low=1'), d.low_count ? 'warn' : 'ok') : null,
   );
@@ -53,7 +58,7 @@ export async function render(page) {
   if (d.asset_categories?.length) {
     const max = Math.max(...d.asset_categories.map((c) => c.total));
     cards.push(h('section', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', null, 'Equipment by type')),
+      h('div', { class: 'card-head' }, h('h2', null, `${kindLabel('asset')} by type`)),
       h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', null, 'Type'), h('th', { class: 'num' }, 'Total'), h('th', { class: 'num' }, 'In stock'), h('th', { class: 'num' }, 'Faulty'), h('th', { class: 'hide-sm' }))),
         h('tbody', null, d.asset_categories.map((c) => h('tr', null,
@@ -66,7 +71,7 @@ export async function render(page) {
   if (d.by_condition && d.assets) {
     const order = ['working', 'partial', 'not_working', 'not_tested'];
     cards.push(h('section', { class: 'card' },
-      h('div', { class: 'card-head' }, h('h2', null, 'Condition'), h('a', { href: L('/faults'), 'data-link': true }, 'Faults & repairs')),
+      h('div', { class: 'card-head' }, h('h2', null, 'Condition'), on('faults') ? h('a', { href: L('/faults'), 'data-link': true }, 'Faults & repairs') : null),
       h('ul', { class: 'cond-list' }, order.filter((k) => d.by_condition[k]).map((k) => h('li', null,
         h('span', { class: 'cond-dot ' + k }), h('a', { href: L(`/items?condition=${k}`), 'data-link': true }, state.meta.conditions[k]),
         h('b', null, fmtQty(d.by_condition[k])),
@@ -115,7 +120,7 @@ export function placeText(m) {
 
 function quickActions() {
   const b = [];
-  if (can('tickets.create') && !can('tickets.manage')) b.push(h('a', { class: 'btn', href: L('/faults?new=1'), 'data-link': true }, icon('alert'), 'Report a fault'));
+  if (on('faults') && can('tickets.create') && !can('tickets.manage')) b.push(h('a', { class: 'btn', href: L('/faults?new=1'), 'data-link': true }, icon('alert'), 'Report a fault'));
   if (level('stock.receive') !== 'none') b.push(h('a', { class: 'btn', href: L('/stock/receive'), 'data-link': true }, icon('in'), 'Receive'));
   if (level('stock.issue') !== 'none') b.push(h('a', { class: 'btn', href: L('/stock/issue'), 'data-link': true }, icon('out'), 'Take out'));
   if (level('items.create') !== 'none') b.push(h('a', { class: 'btn primary', href: L('/items/new'), 'data-link': true }, icon('plus'), 'Add item'));

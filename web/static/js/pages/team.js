@@ -1,7 +1,7 @@
 // Team & access for one project. The project manager and the Admin decide who can do and see what.
 import { h, clear, icon, field, toast, modal, timeAgo, badge, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
-import { state, isFull, isAdmin, P } from '../app.js';
+import { state, isFull, isAdmin, P, on } from '../app.js';
 
 const LEVELS = [['none', 'No'], ['request', 'Needs approval'], ['allow', 'Yes']];
 
@@ -107,7 +107,7 @@ export async function render(page) {
       presetRow, grid,
       h('h3', null, 'What can they see?'),
       h('div', { class: 'grid2 top' },
-        h('div', null, h('div', { class: 'strong small' }, 'Places'), locScope.el),
+        on('locations') ? h('div', null, h('div', { class: 'strong small' }, 'Places'), locScope.el) : null,
         h('div', null, h('div', { class: 'strong small' }, 'Equipment types and categories'), catScope.el)),
       h('div', { class: 'strong small' }, 'Hide these details from them'),
       h('div', { class: 'loc-checks' }, hidChecks.map((x) => x[1])),

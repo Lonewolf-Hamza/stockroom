@@ -23,13 +23,33 @@ type Project struct {
 	HasLogo       bool    `json:"has_logo"`
 	Archived      bool    `json:"archived"`
 	CreatedAt     string  `json:"created_at"`
+	// Features switched off, and the project's names for the kinds of item. When saving, leaving
+	// either out keeps what's there.
+	FeaturesOff []string          `json:"features_off"`
+	KindLabels  map[string]string `json:"kind_labels"`
 }
 
-const projectCols = `id, name, currency, allow_negative, address, phone, email, tax_id, tax_rate, invoice_footer, logo IS NOT NULL, archived, created_at`
+const projectCols = `id, name, currency, allow_negative, address, phone, email, tax_id, tax_rate, invoice_footer, logo IS NOT NULL, archived, created_at, features_off, kind_labels`
+
+func (p *Project) scanDest(featuresOff, labels *string) []any {
+	return []any{&p.ID, &p.Name, &p.Currency, &p.AllowNegative, &p.Address, &p.Phone, &p.Email, &p.TaxID, &p.TaxRate, &p.InvoiceFooter, &p.HasLogo, &p.Archived, &p.CreatedAt, featuresOff, labels}
+}
+
+func (p *Project) fillExtras(featuresOff, labels string) {
+	p.FeaturesOff = []string{}
+	for _, f := range FeatureDefs {
+		if parseFeaturesOff(featuresOff)[f.Key] {
+			p.FeaturesOff = append(p.FeaturesOff, f.Key)
+		}
+	}
+	p.KindLabels = kindLabels(labels)
+}
 
 func scanProject(sc interface{ Scan(...any) error }) (*Project, error) {
 	p := &Project{}
-	err := sc.Scan(&p.ID, &p.Name, &p.Currency, &p.AllowNegative, &p.Address, &p.Phone, &p.Email, &p.TaxID, &p.TaxRate, &p.InvoiceFooter, &p.HasLogo, &p.Archived, &p.CreatedAt)
+	var off, labels string
+	err := sc.Scan(p.scanDest(&off, &labels)...)
+	p.fillExtras(off, labels)
 	return p, err
 }
 
@@ -83,9 +103,11 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request, u *U
 	for rows.Next() {
 		p := &Project{}
 		var x row
-		if err := rows.Scan(&p.ID, &p.Name, &p.Currency, &p.AllowNegative, &p.Address, &p.Phone, &p.Email, &p.TaxID, &p.TaxRate, &p.InvoiceFooter, &p.HasLogo, &p.Archived, &p.CreatedAt, &x.Items, &x.Members, &x.Managers); err != nil {
+		var off, labels string
+		if err := rows.Scan(append(p.scanDest(&off, &labels), &x.Items, &x.Members, &x.Managers)...); err != nil {
 			return err
 		}
+		p.fillExtras(off, labels)
 		x.Project = p
 		out = append(out, x)
 	}
@@ -132,7 +154,7 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request, a *Acc
 		levels[d.Key] = a.Level(d.Key)
 	}
 	writeJSON(w, 200, map[string]any{"project": p, "role": a.Role, "levels": levels, "hidden": a.Hidden, "own_only": a.ownOnly(),
-		"full": a.Full(), "hides_cost": a.Hides("cost")})
+		"full": a.Full(), "hides_cost": a.Hides("cost"), "features": FeatureDefs})
 	return nil
 }
 
@@ -163,15 +185,33 @@ func (s *Server) handleSaveProject(w http.ResponseWriter, r *http.Request, a *Ac
 	if a.IsAdmin {
 		archived = in.Archived
 	}
-	_, err = s.DB.Exec(`UPDATE projects SET name=?, currency=?, allow_negative=?, address=?, phone=?, email=?, tax_id=?, tax_rate=?, invoice_footer=?, archived=? WHERE id=?`,
+	var offJSON, labelsJSON string
+	s.DB.QueryRow(`SELECT features_off, kind_labels FROM projects WHERE id=?`, a.ProjectID).Scan(&offJSON, &labelsJSON)
+	wasOff := parseFeaturesOff(offJSON)
+	nowOff := wasOff
+	if in.FeaturesOff != nil {
+		if offJSON, nowOff, err = cleanFeaturesOff(s.DB, a.ProjectID, in.FeaturesOff, wasOff); err != nil {
+			return err
+		}
+	}
+	if in.KindLabels != nil {
+		if labelsJSON, err = cleanKindLabels(in.KindLabels); err != nil {
+			return err
+		}
+	}
+	_, err = s.DB.Exec(`UPDATE projects SET name=?, currency=?, allow_negative=?, address=?, phone=?, email=?, tax_id=?, tax_rate=?, invoice_footer=?, archived=?,
+		features_off=?, kind_labels=? WHERE id=?`,
 		in.Name, in.Currency, in.AllowNegative, strings.TrimSpace(in.Address), strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email),
-		strings.TrimSpace(in.TaxID), in.TaxRate, strings.TrimSpace(in.InvoiceFooter), archived, a.ProjectID)
+		strings.TrimSpace(in.TaxID), in.TaxRate, strings.TrimSpace(in.InvoiceFooter), archived, offJSON, labelsJSON, a.ProjectID)
 	if err != nil {
 		return err
 	}
 	msg := "Changed project settings"
 	if archived != old.Archived {
 		msg = map[bool]string{true: "Archived the project", false: "Restored the project"}[archived]
+	}
+	if ch := featureChanges(wasOff, nowOff); len(ch) > 0 {
+		msg += ": " + strings.Join(ch, ", ")
 	}
 	audit(s.DB, a.ProjectID, a.ID, "project.update", "project", a.ProjectID, msg)
 	writeJSON(w, 200, map[string]bool{"ok": true})

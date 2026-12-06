@@ -138,7 +138,8 @@ type Access struct {
 	*User
 	ProjectID int64
 	Member
-	allLocs []int64 // Locations plus their departments
+	allLocs []int64         // Locations plus their departments
+	off     map[string]bool // features the project has switched off
 }
 
 // Full means everything in this project: the Admin, or the project's manager.

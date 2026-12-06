@@ -1,6 +1,6 @@
 import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, emptyState, badge, debounce, confirmDialog, toast, modal, MOVE_LABEL } from '../ui.js';
 import { api, download } from '../api.js';
-import { state, can, level, isFull, hides, go, actionResult, refreshMeta, P, L } from '../app.js';
+import { state, can, level, isFull, hides, go, actionResult, refreshMeta, P, L, on, kindLabel, KINDS, KIND_HELP } from '../app.js';
 import { moveQty, placeText } from './dashboard.js';
 
 const PAGE = 100;
@@ -63,7 +63,7 @@ export async function renderList(page, _params, query) {
     const code = [it.sku, it.is_asset && it.serial ? 'S/N ' + it.serial : null].filter(Boolean).join(' · ');
     return h('tr', { class: 'clickable', onclick: (e) => { if (!e.target.closest('a')) go(L(`/items/${it.id}`)); } },
       h('td', null, h('a', { href: L(`/items/${it.id}`), 'data-link': true, class: 'strong' }, it.name), code ? h('div', { class: 'muted small mono' }, code) : null),
-      !f.category ? h('td', { class: 'hide-sm' }, it.category || h('span', { class: 'muted' }, '–')) : null,
+      !f.category ? h('td', { class: 'hide-sm' }, it.category || h('span', { class: 'muted' }, '–'), it.category_id ? h('div', { class: 'muted small' }, kindLabel(it.kind)) : null) : null,
       a ? h('td', { class: 'hide-sm small' }, it.location || h('span', { class: 'muted' }, '–'))
         : h('td', { class: 'num' }, it.is_asset ? h('span', { class: 'small' }, it.location || '–')
           : [h('span', { class: 'qty' + (it.qty <= 0 ? ' out' : it.low ? ' low' : '') }, fmtQty(it.qty)), ' ', h('span', { class: 'muted small' }, it.unit)]),
@@ -80,7 +80,8 @@ export async function renderList(page, _params, query) {
     oninput: debounce((e) => { f.q = e.target.value.trim(); load(); }, 200) });
   const cats = state.meta.categories;
   const catSel = select([['', 'All categories'], ...cats.map((c) => [c.id, c.name])], f.category, { 'aria-label': 'Category', onchange: set('category') });
-  const locSel = select([['', 'All places'], ...state.meta.locations.map((l) => [l.id, l.path])], f.location, { 'aria-label': 'Location', onchange: set('location') });
+  const locSel = on('locations') ? select([['', 'All places'], ...state.meta.locations.map((l) => [l.id, l.path])], f.location, { 'aria-label': 'Location', onchange: set('location') }) : null;
+  const kindSel = select([['', 'All kinds'], ...KINDS.map((k) => [k, kindLabel(k)])], f.kind, { 'aria-label': 'Kind', onchange: set('kind') });
   const hasAssets = cats.some((c) => c.kind === 'asset');
   const statusSel = hasAssets ? select([['', 'Any status'], ...Object.entries(state.meta.statuses)], f.status, { 'aria-label': 'Status', onchange: set('status') }) : null;
   const condSel = hasAssets ? select([['', 'Any condition'], ...Object.entries(state.meta.conditions)], f.condition, { 'aria-label': 'Condition', onchange: set('condition') }) : null;
@@ -92,7 +93,7 @@ export async function renderList(page, _params, query) {
       h('div', { class: 'actions' },
         can('data.export') ? h('button', { class: 'btn', onclick: () => download(P('/export/items.xlsx')).catch((e) => toast(e.message, 'error')) }, icon('download'), 'Export to Excel') : null,
         level('items.create') !== 'none' ? h('a', { class: 'btn primary', href: L('/items/new' + (f.category ? '?category=' + f.category : '')), 'data-link': true }, icon('plus'), 'Add') : null)),
-    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 16), search), catSel, locSel, statusSel, condSel,
+    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 16), search), kindSel, catSel, locSel, statusSel, condSel,
       hasAssets ? chip('faulty', 'Faulty') : null,
       !state.ownOnly && state.meta.people.some((p) => p.id === state.me.id) ? chip('mine', 'Mine') : null,
       cats.some((c) => c.kind !== 'asset') || !cats.length ? chip('low', 'Low stock') : null,
@@ -147,7 +148,7 @@ export async function renderDetail(page, { id }) {
     h('div', { class: 'page-head' },
       h('div', null,
         h('h1', null, it.name, ' ', it.archived ? badge('Deleted', 'gray') : null),
-        h('p', { class: 'muted' }, [it.sku, it.category].filter(Boolean).join(' · ') || ' ')),
+        h('p', { class: 'muted' }, [it.sku, it.category, it.category_id ? kindLabel(it.kind) : null].filter(Boolean).join(' · ') || ' ')),
       h('div', { class: 'actions' }, editBtn, delBtn, it.archived && isFull() ? h('button', { class: 'btn primary', onclick: restore }, 'Restore') : null)));
 
   const left = it.is_asset ? assetCard(it, r, reload) : stockCard(it, r);
@@ -157,7 +158,7 @@ export async function renderDetail(page, { id }) {
       h('dl', { class: 'details' }, details.map(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
       it.description ? h('p', { class: 'desc' }, it.description) : null)));
 
-  if (it.is_asset && (r.tickets.length || can('tickets.create'))) {
+  if (on('faults') && it.is_asset && (r.tickets.length || can('tickets.create'))) {
     page.append(h('section', { class: 'card flush' },
       h('div', { class: 'card-head pad' }, h('h2', null, 'Faults & repairs'),
         can('tickets.create') && !it.archived ? h('button', { class: 'btn small', onclick: () => reportFault(it, reload) }, icon('alert', 14), 'Report a fault') : null),
@@ -196,14 +197,16 @@ export function ticketBadge(s) {
 }
 
 function stockCard(it, r) {
+  const used = it.kind === 'consumable';
   const stockBtns = [
-    ['receive', 'in', 'Receive', 'stock.receive'], ['issue', 'out', 'Take out', 'stock.issue'],
-    ['transfer', 'arrows', 'Move', 'stock.transfer'], ['count', 'count', 'Count', 'stock.adjust'],
-  ].filter((b) => level(b[3]) !== 'none' && !it.archived)
+    ['receive', 'in', 'Receive', 'stock.receive'], ['issue', 'out', used ? 'Use' : 'Take out', 'stock.issue'],
+    on('locations') ? ['transfer', 'arrows', 'Move', 'stock.transfer'] : null, ['count', 'count', 'Count', 'stock.adjust'],
+  ].filter((b) => b && level(b[3]) !== 'none' && !it.archived)
     .map(([mode, ic, label]) => h('a', { class: 'btn', href: L(`/stock/${mode}?item=${it.id}`), 'data-link': true }, icon(ic), label));
   return h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('h2', null, 'In stock'), h('div', { class: 'big-qty' + (it.qty <= 0 ? ' out' : it.low ? ' low' : '') }, fmtQty(it.qty), h('span', null, ' ' + it.unit))),
     it.low ? h('div', { class: 'notice warn' }, icon('alert'), h('span', null, `At or below the reorder level (${fmtQty(it.reorder_level)}). Time to order more.`)) : null,
+    !on('locations') ? (r.stock.length ? null : h('p', { class: 'muted pad' }, 'None in stock.')) :
     r.stock.length ? h('table', { class: 'table' }, h('tbody', null, r.stock.map((s) => h('tr', null, h('td', null, s.location), h('td', { class: 'num mono' }, fmtQty(s.qty)))))) :
       h('p', { class: 'muted pad' }, 'None in stock.'),
     stockBtns.length ? h('div', { class: 'btn-row' }, stockBtns) : null);
@@ -213,14 +216,14 @@ function assetCard(it, r, reload) {
   const btns = [];
   if (!it.archived) {
     if (level('assets.assign') !== 'none') btns.push(h('button', { class: 'btn', onclick: () => assignDialog(it, reload) }, icon('users'), 'Assign / status'));
-    if (level('stock.transfer') !== 'none') btns.push(h('a', { class: 'btn', href: L(`/stock/transfer?item=${it.id}`), 'data-link': true }, icon('arrows'), 'Move'));
+    if (on('locations') && level('stock.transfer') !== 'none') btns.push(h('a', { class: 'btn', href: L(`/stock/transfer?item=${it.id}`), 'data-link': true }, icon('arrows'), 'Move'));
   }
   return h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('h2', null, 'Status')),
     h('div', { class: 'asset-status' }, statusBadge(it.status), condBadge(it.condition)),
     it.fault ? h('div', { class: 'notice warn' }, icon('alert'), h('span', null, it.fault, it.fault_date ? h('span', { class: 'muted' }, ' · since ' + it.fault_date) : null)) : null,
     h('dl', { class: 'details' },
-      h('dt', null, 'Where'), h('dd', null, it.location || '–'),
+      on('locations') ? [h('dt', null, 'Where'), h('dd', null, it.location || '–')] : null,
       hides('assigned_to') ? null : [h('dt', null, 'Assigned to'), h('dd', null, it.assigned_to || '–')]),
     btns.length ? h('div', { class: 'btn-row' }, btns) : null);
 }
@@ -242,7 +245,7 @@ function assignDialog(it, reload) {
       h('div', { class: 'grid2' }, field('Assigned to (team member)', personSel), field('…or someone else', who)),
       h('div', { class: 'grid2' }, field('Status', status), field('Condition', cond)),
       field('Fault', fault),
-      h('div', { class: 'grid2' }, field('Move to', loc), field('Note', note))),
+      h('div', { class: 'grid2' }, on('locations') ? field('Move to', loc) : null, field('Note', note))),
     actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
       const body = { status: status.value, condition: cond.value, fault: fault.value, note: note.value,
         assigned_user_id: personSel.value ? Number(personSel.value) : 0, assigned_to: personSel.value ? '' : who.value };
@@ -283,7 +286,7 @@ export async function renderForm(page, { id }, query) {
   const unit = inp(it.unit, { list: 'units' });
   const cost = num(it.cost), price = num(it.price), reorder = num(it.reorder_level);
   const desc = h('textarea', { rows: 3 }, it.description);
-  const catSel = select([['', 'No category'], ...state.meta.categories.map((c) => [c.id, c.name + (c.kind === 'asset' ? ' (equipment)' : '')])], it.category_id || '');
+  const catSel = select([['', 'No category'], ...state.meta.categories.map((c) => [c.id, `${c.name} (${kindLabel(c.kind)})`])], it.category_id || '');
   const brand = inp(it.brand), model = inp(it.model), serial = inp(it.serial, { class: 'mono' });
   const status = select(Object.entries(state.meta.statuses), it.status || 'in_stock');
   const cond = select(Object.entries(state.meta.conditions), it.condition || 'working');
@@ -307,17 +310,21 @@ export async function renderForm(page, { id }, query) {
     hides('assigned_to') ? null : h('div', { class: 'grid2' }, field('Assigned to (team member)', person), field('…or someone else', assignedTo)),
     h('div', { class: 'grid3' }, hides('purchase') ? h('div') : field('Purchase date', purchase), hides('purchase') ? h('div') : field('Warranty until', warrantyIn),
       hides('cost') ? h('div') : field('Cost', cost)));
+  const places = on('locations');
   const openPart = h('fieldset', null, h('legend', null, 'Opening stock (optional)'),
-    h('div', { class: 'grid3' }, field('Quantity you have now', openQty), field('At location', openLoc)));
+    h('div', { class: 'grid3' }, field('Quantity you have now', openQty), places ? field('At location', openLoc) : null));
   const assetLocPart = field('Where is it?', openLoc);
   const nameHint = h('div', { class: 'hint' });
+  const kindHint = h('div', { class: 'hint' });
   const isAsset = () => catOf(catSel.value)?.kind === 'asset';
 
   function drawKind() {
     const a = isAsset();
+    const c = catOf(catSel.value);
+    kindHint.textContent = c ? `${kindLabel(c.kind)}: ${KIND_HELP[c.kind]}` : 'The category decides how the item is tracked: one by one, or counted.';
     stockPart.hidden = a; assetPart.hidden = !a;
     openPart.hidden = editing || a || !state.meta.locations.length;
-    assetLocPart.hidden = editing || !a || !state.meta.locations.length;
+    assetLocPart.hidden = editing || !a || !state.meta.locations.length || !places;
     // Asset ID and code share an input; move it into the visible part.
     (a ? assetPart.querySelector('.grid3') : stockPart.querySelector('.grid3')).firstChild.append(sku);
     nameHint.textContent = a ? 'Optional: leave empty to use brand and model.' : '';
@@ -359,8 +366,9 @@ export async function renderForm(page, { id }, query) {
     if (a) Object.assign(body, { brand: brand.value, model: model.value, serial: serial.value, status: status.value, condition: cond.value, fault: fault.value,
       assigned_user_id: person.value ? Number(person.value) : null, assigned_to: person.value ? '' : assignedTo.value,
       purchase_date: purchase.value, warranty_expiry: warrantyIn.value });
-    if (!editing && a && openLoc.value) body.opening_location_id = Number(openLoc.value);
-    if (!editing && !a && Number(openQty.value) > 0) { body.opening_qty = Number(openQty.value); body.opening_location_id = Number(openLoc.value); }
+    // With Sites & locations off, the server puts it in the one place.
+    if (!editing && a && places && openLoc.value) body.opening_location_id = Number(openLoc.value);
+    if (!editing && !a && Number(openQty.value) > 0) { body.opening_qty = Number(openQty.value); if (places) body.opening_location_id = Number(openLoc.value); }
     btn.disabled = true;
     try {
       const res = editing ? await api.put(P(`/items/${id}`), body) : await api.post(P('/items'), body);
@@ -370,7 +378,7 @@ export async function renderForm(page, { id }, query) {
     } catch (ex) { toast(ex.message, 'error'); btn.disabled = false; }
   } },
   level(perm) === 'request' ? h('div', { class: 'notice info' }, icon('inbox'), h('span', null, 'A manager will need to approve this before it takes effect.')) : null,
-  h('div', { class: 'grid2' }, field('Category', catSel, 'Equipment categories track each item one by one.'), h('div', { class: 'field' }, h('label', null, 'Name'), name, nameHint)),
+  h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { for: catSel.id || (catSel.id = 'f-cat') }, 'Category'), catSel, kindHint), h('div', { class: 'field' }, h('label', null, 'Name'), name, nameHint)),
   stockPart, assetPart, customBox,
   field('Description / remarks', desc),
   openPart, assetLocPart,

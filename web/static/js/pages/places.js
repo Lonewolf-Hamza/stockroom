@@ -1,7 +1,9 @@
 // Sites (with departments inside them) and categories (with their own fields).
 import { h, clear, icon, field, select, fmtQty, toast, modal, emptyState, confirmDialog, badge } from '../ui.js';
 import { api } from '../api.js';
-import { can, refreshMeta, P, L } from '../app.js';
+import { can, refreshMeta, P, L, kindLabel, KINDS, KIND_HELP } from '../app.js';
+
+const KIND_BADGE = { asset: 'blue', stock: '', consumable: 'warn' };
 
 export async function renderLocations(page) {
   const { locations } = await api.get(P('/locations'));
@@ -59,8 +61,10 @@ export async function renderCategories(page) {
 
   function edit(cat) {
     const name = h('input', { value: cat?.name || '', required: true, autofocus: true });
-    const kind = select([['asset', 'Equipment: each one tracked separately (serial, status, who has it)'], ['stock', 'Stock: counted in quantities (boxes, kg, pieces)']],
-      cat?.kind || 'asset', { disabled: cat && cat.items > 0 });
+    // With items in it, an asset category stays one; a counted one can switch between the counted kinds.
+    const locked = cat && cat.items > 0;
+    const choices = KINDS.filter((k) => !locked || (k === 'asset') === (cat.kind === 'asset'));
+    const kind = select(choices.map((k) => [k, `${kindLabel(k)}: ${KIND_HELP[k]}`]), cat?.kind || 'asset', { disabled: choices.length === 1 });
     const rows = h('div', { class: 'field-rows' });
     const addRow = (f = { label: '', type: 'text', choices: [] }) => {
       const label = h('input', { value: f.label, placeholder: 'e.g. RAM, IP Address, Expiry date', 'aria-label': 'Field name' });
@@ -75,7 +79,7 @@ export async function renderCategories(page) {
     (cat?.fields || []).forEach(addRow);
     modal({ title: cat ? 'Edit category' : 'Add a category', wide: true,
       body: h('div', null, field('Name', name, 'e.g. Laptops, Switches, Printer toner'),
-        field('What kind?', kind, cat && cat.items > 0 ? "Can't be changed once the category has items." : null),
+        field('What kind?', kind, locked ? (cat.kind === 'asset' ? "Can't be changed once the category has items." : `Can switch between ${kindLabel('stock')} and ${kindLabel('consumable')}, not to ${kindLabel('asset')}, once it has items.`) : null),
         h('h3', null, 'Extra fields'),
         h('p', { class: 'muted small' }, 'Details you track for this category only: Processor and RAM for laptops, Ports and IP address for switches.'),
         rows,
@@ -99,14 +103,14 @@ export async function renderCategories(page) {
 
   page.append(
     h('div', { class: 'page-head' },
-      h('div', null, h('h1', null, 'Categories & fields'), h('p', { class: 'muted' }, 'Types of equipment and stock, and the details you track for each.')),
+      h('div', null, h('h1', null, 'Categories & fields'), h('p', { class: 'muted' }, `Each category is one kind: ${kindLabel('asset')}, ${kindLabel('stock')} or ${kindLabel('consumable')}. Add the details you track for each.`)),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, icon('plus'), 'Add category'))),
     categories.length === 0 ? emptyState('tag', 'No categories yet', 'Importing an Excel workbook creates one category per sheet.') :
       h('div', { class: 'card flush' }, h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', null, 'Category'), h('th', null, 'Kind'), h('th', { class: 'hide-sm' }, 'Extra fields'), h('th', { class: 'num' }, 'Items'), h('th'))),
         h('tbody', null, categories.map((c) => h('tr', null,
           h('td', { class: 'strong' }, c.name),
-          h('td', null, badge(c.kind === 'asset' ? 'Equipment' : 'Stock', c.kind === 'asset' ? 'blue' : '')),
+          h('td', null, badge(kindLabel(c.kind), KIND_BADGE[c.kind] || '')),
           h('td', { class: 'hide-sm' }, c.fields.length ? h('div', { class: 'badges' }, c.fields.map((f) => badge(f.label))) : h('span', { class: 'muted' }, '–')),
           h('td', { class: 'num' }, h('a', { href: L(`/items?category=${c.id}`), 'data-link': true }, fmtQty(c.items))),
           h('td', { class: 'num' }, h('button', { class: 'btn ghost small', onclick: () => edit(c) }, 'Edit'))))))));

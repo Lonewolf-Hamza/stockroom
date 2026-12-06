@@ -26,6 +26,17 @@ export const level = (perm) => state.levels[perm] || 'none';
 export const isFull = () => state.full;
 export const isAdmin = () => !!state.me?.is_admin;
 export const hides = (field) => (field === 'cost' ? state.hidesCost : state.hidden.includes(field));
+// on: whether the project uses a feature (invoices, faults, locations); the manager can switch them off.
+export const on = (feature) => !(state.project?.features_off || []).includes(feature);
+// kindLabel: what this project calls a kind of item (asset, stock, consumable).
+const KIND_DEFAULTS = { asset: 'Assets', stock: 'Stock / spares', consumable: 'Accessories' };
+export const kindLabel = (kind) => state.project?.kind_labels?.[kind] || KIND_DEFAULTS[kind] || kind;
+export const KINDS = ['asset', 'stock', 'consumable'];
+export const KIND_HELP = {
+  asset: 'Tracked one by one and given to people: laptops, printers, servers.',
+  stock: 'Counted, kept as spares or for sale.',
+  consumable: 'Counted and used up: paper, connectors, clips.',
+};
 
 // P builds an API path in the current project; L builds an app link in it.
 export const P = (path) => `/api/p/${state.pid}${path}`;
@@ -46,6 +57,7 @@ async function loadProject(pid) {
   state.ownOnly = r.own_only;
   state.hidden = r.hidden || [];
   state.hidesCost = r.hides_cost;
+  state.projectFeatures = r.features || [];
   setCurrency(r.project.currency);
   await refreshMeta();
   document.title = r.project.name + ' · Stockroom';
@@ -181,10 +193,10 @@ function projectNav() {
     ['', 'home', 'Dashboard', true],
     ['/items', 'box', state.ownOnly ? 'My equipment' : 'Items & assets', can('items.view')],
     ['/stock', 'arrows', 'Stock in / out', ['stock.receive', 'stock.issue', 'stock.transfer', 'stock.adjust'].some((p) => level(p) !== 'none')],
-    ['/faults', 'alert', 'Faults & repairs', can('items.view') || can('tickets.create') || can('tickets.manage')],
-    ['/invoices', 'receipt', 'Invoices & bills', can('sales.view')],
+    ['/faults', 'alert', 'Faults & repairs', on('faults') && (can('items.view') || can('tickets.create') || can('tickets.manage'))],
+    ['/invoices', 'receipt', 'Invoices & bills', on('invoices') && can('sales.view')],
     ['/history', 'clock', 'History', can('items.view') || can('reports.view')],
-    ['/locations', 'pin', 'Sites & locations', can('items.view') || can('setup.manage')],
+    ['/locations', 'pin', 'Sites & locations', on('locations') && (can('items.view') || can('setup.manage'))],
     ['/categories', 'tag', 'Categories & fields', can('setup.manage')],
     ['/import', 'upload', 'Import from Excel', level('data.import') !== 'none'],
     ['/approvals', 'inbox', isFull() ? 'Approvals' : 'My requests', true],

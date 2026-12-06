@@ -215,6 +215,9 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request, a *Access
 	if !ok {
 		return bad("Unknown request type.")
 	}
+	if strings.HasPrefix(action, "invoice.") && a.Off("invoices") {
+		return featureOffError("invoices")
+	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
@@ -429,6 +432,7 @@ func runItemCreate(c *actionCtx, payload json.RawMessage) (any, string, error) {
 		if qty < 0 {
 			return nil, "", bad("Opening stock can't be negative.")
 		}
+		in.OpeningLocation = c.resolveLoc(in.OpeningLocation)
 		loc, err := c.location(in.OpeningLocation)
 		if err != nil {
 			return nil, "", err
@@ -737,11 +741,12 @@ type stockInput struct {
 	Reference  string  `json:"reference"`
 }
 
-func readStock(payload json.RawMessage) (stockInput, error) {
+func (c *actionCtx) readStock(payload json.RawMessage) (stockInput, error) {
 	var in stockInput
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return in, bad("The stock details could not be read.")
 	}
+	in.LocationID = c.resolveLoc(in.LocationID)
 	in.Note = strings.TrimSpace(in.Note)
 	in.Reference = strings.TrimSpace(in.Reference)
 	return in, nil
@@ -767,7 +772,7 @@ func (c *actionCtx) stockItem(id int64, allowAsset bool) (*itemRow, error) {
 }
 
 func runReceive(c *actionCtx, payload json.RawMessage) (any, string, error) {
-	in, err := readStock(payload)
+	in, err := c.readStock(payload)
 	if err != nil {
 		return nil, "", err
 	}
@@ -792,7 +797,7 @@ func runReceive(c *actionCtx, payload json.RawMessage) (any, string, error) {
 }
 
 func runIssue(c *actionCtx, payload json.RawMessage) (any, string, error) {
-	in, err := readStock(payload)
+	in, err := c.readStock(payload)
 	if err != nil {
 		return nil, "", err
 	}
@@ -813,13 +818,20 @@ func runIssue(c *actionCtx, payload json.RawMessage) (any, string, error) {
 	if err := c.movement(it.ID, "issue", in.LocationID, 0, in.Qty, in.Note, in.Reference); err != nil {
 		return nil, "", err
 	}
-	return nil, fmt.Sprintf("Take out %s %s of %s from %s", fmtQty(in.Qty), it.Unit, itemLabel(it.Name, it.SKU), loc), nil
+	verb := "Take out"
+	if it.Kind == "consumable" {
+		verb = "Use" // accessories are used up
+	}
+	return nil, fmt.Sprintf("%s %s %s of %s from %s", verb, fmtQty(in.Qty), it.Unit, itemLabel(it.Name, it.SKU), loc), nil
 }
 
 func runTransfer(c *actionCtx, payload json.RawMessage) (any, string, error) {
-	in, err := readStock(payload)
+	in, err := c.readStock(payload)
 	if err != nil {
 		return nil, "", err
+	}
+	if c.actor.Off("locations") {
+		return nil, "", featureOffError("locations")
 	}
 	it, err := c.stockItem(in.ItemID, true)
 	if err != nil {
@@ -858,7 +870,7 @@ func runTransfer(c *actionCtx, payload json.RawMessage) (any, string, error) {
 }
 
 func runAdjust(c *actionCtx, payload json.RawMessage) (any, string, error) {
-	in, err := readStock(payload)
+	in, err := c.readStock(payload)
 	if err != nil {
 		return nil, "", err
 	}

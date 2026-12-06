@@ -23,11 +23,16 @@ in its built-in database or in MySQL / MariaDB.
 
 - **Projects**: separate inventories (a department, a branch, a client) in one Stockroom. Each has its own
   logo, sites, items, team, invoices and history. Only the **Admin** creates projects and sees all of them.
-- **Two kinds of things**:
-  - **Equipment** is tracked one by one: asset ID, brand, model, serial, status (in stock, deployed, under repair…),
-    condition (working, not working…), fault, who has it, purchase and warranty dates.
-  - **Stock** is counted in quantities, with reorder warnings.
+- **Three kinds of things**, each project can rename them:
+  - **Assets** are tracked one by one and assigned to people: laptops, computers, printers, datacenter devices.
+    Asset ID, brand, model, serial, status (in stock, deployed, under repair…), condition, fault, who has it,
+    purchase and warranty dates.
+  - **Stock / spares** are counted in quantities and kept as backup, with reorder warnings.
+  - **Accessories** are counted and used up: paper, connectors, clips. Taking them out is recorded as "used".
   Each category has its **own fields** (RAM and Processor for laptops, Ports and IP address for switches).
+- **Switch off what you don't use**: in Project settings, the project manager or the Admin can switch off
+  Invoices & bills, Faults & repairs, or Sites & locations. They disappear for everyone in that project,
+  the Admin included. Nothing is deleted; switch them back on any time.
 - **Sites and departments**: offices, warehouses, and the rooms or departments inside them.
 - **Stock in / out**: receive, take out, move and count. Works with USB barcode scanners.
 - **Faults & repairs**: report a fault, follow the repair, and the device's condition updates by itself.

@@ -1,6 +1,6 @@
 import { h, clear, icon, field, select, fmtQty, toast, debounce } from '../ui.js';
 import { api } from '../api.js';
-import { state, level, go, actionResult, refreshMeta, P, L } from '../app.js';
+import { state, level, go, actionResult, refreshMeta, P, L, on } from '../app.js';
 
 const MODES = [
   { key: 'receive', label: 'Receive', icon: 'in', perm: 'stock.receive', help: 'Stock coming in: deliveries, returns, production.', btn: 'Receive stock' },
@@ -11,15 +11,17 @@ const MODES = [
 
 export async function render(page, params, query) {
   await refreshMeta();
-  const allowed = MODES.filter((m) => level(m.perm) !== 'none');
+  // Without Sites & locations everything is in one place: no locations to pick, nothing to move.
+  const places = on('locations');
+  const allowed = MODES.filter((m) => level(m.perm) !== 'none' && (places || m.key !== 'transfer'));
   if (!allowed.length) throw new Error("You don't have permission to change stock. Ask your project manager for access.");
   const mode = allowed.find((m) => m.key === params.mode) || allowed[0];
   const locs = state.meta.locations;
-  if (!locs.length) throw new Error('There are no locations you can use yet. Ask your project manager to add one or give you access.');
+  if (places && !locs.length) throw new Error('There are no locations you can use yet. Ask your project manager to add one or give you access.');
 
   let item = null;
   const lastLoc = localStorage.getItem('stockroom.loc');
-  const defLoc = locs.find((l) => String(l.id) === lastLoc)?.id ?? locs[0].id;
+  const defLoc = locs.find((l) => String(l.id) === lastLoc)?.id ?? locs[0]?.id;
 
   const tabs = h('div', { class: 'tabs', role: 'tablist' }, allowed.map((m) =>
     h('a', { class: 'tab' + (m === mode ? ' active' : ''), href: L(`/stock/${m.key}`) + `${query.get('item') ? '?item=' + query.get('item') : ''}`, 'data-link': true, role: 'tab', 'aria-selected': m === mode ? 'true' : 'false' }, icon(m.icon, 16), m.label)));
@@ -42,6 +44,11 @@ export async function render(page, params, query) {
     clear(stockInfo);
     if (!item) return;
     if (item.item.is_asset) { stockInfo.append(`Now at: `, h('b', null, item.item.location || 'nowhere yet')); return; }
+    if (!places) {
+      stockInfo.append('In stock now: ', h('b', null, `${fmtQty(item.item.qty)} ${item.item.unit}`));
+      if (mode.key === 'count') qty.placeholder = String(item.item.qty);
+      return;
+    }
     const where = mode.key === 'transfer' ? from.value : loc.value;
     const locName = locs.find((l) => String(l.id) === String(where))?.path;
     stockInfo.append(`Now at ${locName}: `, h('b', null, `${fmtQty(qtyAt(where))} ${item.item.unit}`));
@@ -58,6 +65,7 @@ export async function render(page, params, query) {
     const asset = it.is_asset;
     if (asset && mode.key !== 'transfer') { toast(`${it.name} is a single piece of equipment. Use Move, or Assign on its page.`, 'error'); item = null; picker.show(); return; }
     fromField.hidden = asset; qtyField.hidden = asset; qty.required = !asset;
+    if (mode.key === 'issue') btn.textContent = it.kind === 'consumable' ? 'Record as used' : mode.btn;
     itemBox.append(h('div', { class: 'picked-item' },
       h('div', null, h('div', { class: 'strong' }, it.name), h('div', { class: 'muted small' }, [it.sku, asset ? (it.location || 'not at any location') : `${fmtQty(it.qty)} ${it.unit} in stock`].filter(Boolean).join(' · '))),
       h('button', { type: 'button', class: 'btn ghost small', onclick: () => { setItem(null); picker.focus(); } }, 'Change')));
@@ -73,9 +81,10 @@ export async function render(page, params, query) {
     if (!item) return picker.focus();
     const body = { item_id: item.item.id, note: note.value, reference: ref.value };
     const n = Number(qty.value);
-    if (mode.key === 'count') { body.location_id = Number(loc.value); body.counted = n; }
+    // Without locations the server uses the one place, so no location is sent.
+    if (mode.key === 'count') { if (places) body.location_id = Number(loc.value); body.counted = n; }
     else if (mode.key === 'transfer') { body.to_location_id = Number(to.value); if (!item.item.is_asset) { body.from_location_id = Number(from.value); body.qty = n; } }
-    else { body.location_id = Number(loc.value); body.qty = n; }
+    else { if (places) body.location_id = Number(loc.value); body.qty = n; }
     const path = mode.key === 'count' ? 'adjust' : mode.key;
     btn.disabled = true;
     try {
@@ -92,7 +101,7 @@ export async function render(page, params, query) {
   h('div', { class: 'field' }, h('label', null, 'Item'), picker.el, itemBox),
   mode.key === 'transfer'
     ? h('div', { class: 'grid2' }, fromField, field('To', to))
-    : field(mode.key === 'receive' ? 'Into location' : mode.key === 'issue' ? 'From location' : 'Location', loc),
+    : places ? field(mode.key === 'receive' ? 'Into location' : mode.key === 'issue' ? 'From location' : 'Location', loc) : null,
   stockInfo,
   h('div', { class: 'grid2' },
     qtyField,
