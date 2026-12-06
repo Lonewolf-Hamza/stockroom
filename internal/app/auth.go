@@ -56,21 +56,12 @@ func cleanUsername(s string) (string, error) {
 	return s, nil
 }
 
-const userCols = `id, username, name, is_owner, active, perms, locations, must_change_pw, created_at, last_login`
+const userCols = `id, username, name, is_owner, active, must_change_pw, created_at, last_login`
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	u := &User{}
-	var perms, locs string
-	if err := sc.Scan(&u.ID, &u.Username, &u.Name, &u.IsOwner, &u.Active, &perms, &locs, &u.MustChangePW, &u.CreatedAt, &u.LastLogin); err != nil {
+	if err := sc.Scan(&u.ID, &u.Username, &u.Name, &u.IsAdmin, &u.Active, &u.MustChangePW, &u.CreatedAt, &u.LastLogin); err != nil {
 		return nil, err
-	}
-	json.Unmarshal([]byte(perms), &u.Perms)
-	json.Unmarshal([]byte(locs), &u.Locations)
-	if u.Perms == nil {
-		u.Perms = Perms{}
-	}
-	if u.Locations == nil {
-		u.Locations = []int64{}
 	}
 	return u, nil
 }
@@ -99,6 +90,64 @@ func (s *Server) sessionUser(r *http.Request) (*User, error) {
 	return u, nil
 }
 
+// loadAccess works out what a person may do in a project. Returns not-found if they aren't in it.
+func loadAccess(q queryer, u *User, pid int64) (*Access, error) {
+	var archived bool
+	if err := q.QueryRow(`SELECT archived FROM projects WHERE id=?`, pid).Scan(&archived); err != nil {
+		return nil, notFound("That project doesn't exist.")
+	}
+	a := &Access{User: u, ProjectID: pid}
+	if u.IsAdmin {
+		a.Role = "admin"
+		a.Perms = Perms{}
+		return a, nil
+	}
+	var perms, locs, cats, hidden string
+	err := q.QueryRow(`SELECT role, perms, locations, categories, hidden, own_only FROM project_members WHERE project_id=? AND user_id=?`, pid, u.ID).
+		Scan(&a.Role, &perms, &locs, &cats, &hidden, &a.OwnOnly)
+	if err != nil || archived {
+		return nil, notFound("That project doesn't exist, or you don't have access to it.")
+	}
+	json.Unmarshal([]byte(perms), &a.Perms)
+	json.Unmarshal([]byte(locs), &a.Locations)
+	json.Unmarshal([]byte(cats), &a.Categories)
+	json.Unmarshal([]byte(hidden), &a.Hidden)
+	if a.Perms == nil {
+		a.Perms = Perms{}
+	}
+	if len(a.Locations) > 0 {
+		a.allLocs = expandLocations(q, pid, a.Locations)
+	}
+	return a, nil
+}
+
+// expandLocations adds every department under the given sites.
+func expandLocations(q queryer, pid int64, ids []int64) []int64 {
+	seen := map[int64]bool{}
+	out := []int64{}
+	queue := append([]int64{}, ids...)
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		rows, err := q.Query(`SELECT id FROM locations WHERE project_id=? AND parent_id=?`, pid, id)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var c int64
+			rows.Scan(&c)
+			queue = append(queue, c)
+		}
+		rows.Close()
+	}
+	return out
+}
+
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, uid int64) error {
 	tok := randomToken(32)
 	exp := time.Now().Add(sessionTTL)
@@ -114,7 +163,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, uid int64)
 	return nil
 }
 
-func (s *Server) ownerExists() bool {
+func (s *Server) adminExists() bool {
 	var n int
 	s.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE is_owner=1`).Scan(&n)
 	return n > 0
@@ -122,8 +171,8 @@ func (s *Server) ownerExists() bool {
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, 200, map[string]any{
-		"needs_setup": !s.ownerExists(),
-		"company":     getSetting(s.DB, "company", ""),
+		"needs_setup": !s.adminExists(),
+		"site_name":   getSetting(s.DB, "site_name", "Stockroom"),
 		"version":     s.Version,
 	})
 	return nil
@@ -169,22 +218,14 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	uid, _ := res.LastInsertId()
-	company := strings.TrimSpace(in.Company)
-	if company == "" {
-		company = "My Business"
+	var projects int
+	tx.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projects)
+	if projects == 0 {
+		if _, err := createProject(tx, uid, in.Company, in.Currency); err != nil {
+			return err
+		}
 	}
-	setSetting(tx, "company", company)
-	cur := strings.TrimSpace(in.Currency)
-	if cur == "" {
-		cur = "USD"
-	}
-	setSetting(tx, "currency", cur)
-	var locs int
-	tx.QueryRow(`SELECT COUNT(*) FROM locations`).Scan(&locs)
-	if locs == 0 {
-		tx.Exec(`INSERT INTO locations(name,description) VALUES('Main','Default location')`)
-	}
-	audit(tx, uid, "setup", "user", uid, "Created the Owner account for "+company)
+	audit(tx, 0, uid, "setup", "user", uid, "Created the Admin account")
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -240,11 +281,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) error {
 		return &apiError{http.StatusUnauthorized, "Wrong username or password."}
 	}
 	if !active {
-		return forbidden("This account has been switched off. Ask the Owner.")
+		return forbidden("This account has been switched off. Ask your administrator.")
 	}
 	if err := s.startSession(w, r, uid); err != nil {
 		return err
 	}
+	audit(s.DB, 0, uid, "login", "user", uid, "Signed in from "+ip)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
 }
@@ -258,17 +300,47 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+type projectBrief struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`
+	HasLogo bool   `json:"has_logo"`
+}
+
+func (s *Server) userProjects(u *User) ([]projectBrief, error) {
+	var rows *sql.Rows
+	var err error
+	if u.IsAdmin {
+		rows, err = s.DB.Query(`SELECT id, name, 'admin', logo IS NOT NULL FROM projects WHERE archived=0 ORDER BY name COLLATE NOCASE`)
+	} else {
+		rows, err = s.DB.Query(`SELECT p.id, p.name, m.role, p.logo IS NOT NULL FROM projects p JOIN project_members m ON m.project_id=p.id
+			WHERE m.user_id=? AND p.archived=0 ORDER BY p.name COLLATE NOCASE`, u.ID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []projectBrief{}
+	for rows.Next() {
+		var p projectBrief
+		if err := rows.Scan(&p.ID, &p.Name, &p.Role, &p.HasLogo); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u *User) error {
-	levels := map[string]Level{}
-	for _, d := range PermDefs {
-		levels[d.Key] = u.Level(d.Key)
+	projects, err := s.userProjects(u)
+	if err != nil {
+		return err
 	}
 	writeJSON(w, 200, map[string]any{
-		"user":     u,
-		"levels":   levels,
-		"company":  getSetting(s.DB, "company", ""),
-		"currency": getSetting(s.DB, "currency", "USD"),
-		"version":  s.Version,
+		"user":      u,
+		"projects":  projects,
+		"site_name": getSetting(s.DB, "site_name", "Stockroom"),
+		"version":   s.Version,
 	})
 	return nil
 }
@@ -296,92 +368,93 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u 
 	// Sign out other devices.
 	c, _ := r.Cookie(sessionCookie)
 	s.DB.Exec(`DELETE FROM sessions WHERE user_id=? AND token_hash<>?`, u.ID, hashToken(c.Value))
-	audit(s.DB, u.ID, "password.change", "user", u.ID, "Changed their password")
+	audit(s.DB, 0, u.ID, "password.change", "user", u.ID, "Changed their password")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
 }
 
-// ---- Team (Owner only) ----
+// createAccount makes a new sign-in. They choose their own password the first time they sign in.
+func createAccount(q queryer, username, name, password string) (int64, error) {
+	username, err := cleanUsername(username)
+	if err != nil {
+		return 0, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, bad("Please enter a name.")
+	}
+	if err := checkPassword(password); err != nil {
+		return 0, err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return 0, err
+	}
+	res, err := q.Exec(`INSERT INTO users(username,name,password_hash,must_change_pw,created_at) VALUES(?,?,?,1,?)`, username, name, hash, now())
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return 0, bad("That username is already taken.")
+		}
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// ---- Everyone (Admin only) ----
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requireOwner(u); err != nil {
+	if err := requireAdmin(u); err != nil {
 		return err
 	}
-	rows, err := s.DB.Query(`SELECT ` + userCols + ` FROM users ORDER BY is_owner DESC, active DESC, name`)
+	rows, err := s.DB.Query(`SELECT ` + userCols + ` FROM users ORDER BY is_owner DESC, active DESC, name COLLATE NOCASE`)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	users := []*User{}
+	type row struct {
+		*User
+		Projects []projectBrief `json:"projects"`
+	}
+	users := []*row{}
 	for rows.Next() {
 		x, err := scanUser(rows)
 		if err != nil {
+			rows.Close()
 			return err
 		}
-		users = append(users, x)
+		users = append(users, &row{User: x, Projects: []projectBrief{}})
 	}
-	writeJSON(w, 200, map[string]any{"users": users, "perm_defs": PermDefs, "presets": Presets})
+	rows.Close()
+	for _, x := range users {
+		if x.IsAdmin {
+			continue
+		}
+		ps, _ := s.userProjects(x.User)
+		x.Projects = ps
+	}
+	writeJSON(w, 200, map[string]any{"users": users})
 	return nil
 }
 
-type userInput struct {
-	Username  string  `json:"username"`
-	Name      string  `json:"name"`
-	Password  string  `json:"password"`
-	Active    *bool   `json:"active"`
-	Perms     Perms   `json:"perms"`
-	Locations []int64 `json:"locations"`
-}
-
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requireOwner(u); err != nil {
+	if err := requireAdmin(u); err != nil {
 		return err
 	}
-	var in userInput
+	var in struct{ Username, Name, Password string }
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	username, err := cleanUsername(in.Username)
+	id, err := createAccount(s.DB, in.Username, in.Name, in.Password)
 	if err != nil {
 		return err
 	}
-	in.Name = strings.TrimSpace(in.Name)
-	if in.Name == "" {
-		return bad("Please enter a name.")
-	}
-	if err := checkPassword(in.Password); err != nil {
-		return err
-	}
-	hash, err := hashPassword(in.Password)
-	if err != nil {
-		return err
-	}
-	perms, _ := json.Marshal(in.Perms.Clean())
-	locs, _ := json.Marshal(nonNilIDs(in.Locations))
-	res, err := s.DB.Exec(`INSERT INTO users(username,name,password_hash,perms,locations,must_change_pw,created_at) VALUES(?,?,?,?,?,1,?)`,
-		username, in.Name, hash, string(perms), string(locs), now())
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return bad("That username is already taken.")
-		}
-		return err
-	}
-	id, _ := res.LastInsertId()
-	audit(s.DB, u.ID, "user.create", "user", id, "Added "+in.Name+" ("+username+")")
+	audit(s.DB, 0, u.ID, "user.create", "user", id, "Added account "+in.Name)
 	nu, _ := loadUser(s.DB, id)
 	writeJSON(w, 200, nu)
 	return nil
 }
 
-func nonNilIDs(ids []int64) []int64 {
-	if ids == nil {
-		return []int64{}
-	}
-	return ids
-}
-
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requireOwner(u); err != nil {
+	if err := requireAdmin(u); err != nil {
 		return err
 	}
 	id, err := pathID(r, "id")
@@ -392,56 +465,60 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, u *Use
 	if err != nil {
 		return err
 	}
-	var in userInput
+	var in struct {
+		Name   string
+		Active *bool
+	}
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if target.IsOwner {
-		// The Owner always has every permission; only the name can change.
-		if n := strings.TrimSpace(in.Name); n != "" {
-			s.DB.Exec(`UPDATE users SET name=? WHERE id=?`, n, id)
-		}
-	} else {
-		name := strings.TrimSpace(in.Name)
-		if name == "" {
-			name = target.Name
-		}
-		active := target.Active
-		if in.Active != nil {
-			active = *in.Active
-		}
-		perms, _ := json.Marshal(in.Perms.Clean())
-		locs, _ := json.Marshal(nonNilIDs(in.Locations))
-		if _, err := s.DB.Exec(`UPDATE users SET name=?, active=?, perms=?, locations=? WHERE id=?`, name, active, string(perms), string(locs), id); err != nil {
-			return err
-		}
-		if !active {
-			s.DB.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
-		}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		name = target.Name
 	}
-	audit(s.DB, u.ID, "user.update", "user", id, "Changed access for "+target.Name)
-	nu, _ := loadUser(s.DB, id)
-	writeJSON(w, 200, nu)
+	active := target.Active
+	if in.Active != nil && !target.IsAdmin {
+		active = *in.Active
+	}
+	s.DB.Exec(`UPDATE users SET name=?, active=? WHERE id=?`, name, active, id)
+	if !active {
+		s.DB.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
+	}
+	what := "Updated account " + name
+	if active != target.Active {
+		what = map[bool]string{true: "Switched on ", false: "Switched off "}[active] + name
+	}
+	audit(s.DB, 0, u.ID, "user.update", "user", id, what)
+	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
 }
 
+// setPassword lets the Admin reset anyone's password, and a project manager reset the password
+// of someone who is only in projects they manage.
 func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request, u *User) error {
-	if err := requireOwner(u); err != nil {
-		return err
-	}
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
+	}
+	target, err := loadUser(s.DB, id)
+	if err != nil {
+		return err
+	}
+	if !u.IsAdmin {
+		var outside int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM project_members m WHERE m.user_id=? AND NOT EXISTS(
+			SELECT 1 FROM project_members me WHERE me.user_id=? AND me.project_id=m.project_id AND me.role='manager')`, id, u.ID).Scan(&outside)
+		var inside int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM project_members WHERE user_id=?`, id).Scan(&inside)
+		if target.IsAdmin || outside > 0 || inside == 0 || id == u.ID {
+			return forbidden("Only the Admin can set a new password for this person.")
+		}
 	}
 	var in struct{ Password string }
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
 	if err := checkPassword(in.Password); err != nil {
-		return err
-	}
-	target, err := loadUser(s.DB, id)
-	if err != nil {
 		return err
 	}
 	hash, err := hashPassword(in.Password)
@@ -453,7 +530,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request, u *
 	if id != u.ID {
 		s.DB.Exec(`DELETE FROM sessions WHERE user_id=?`, id)
 	}
-	audit(s.DB, u.ID, "user.password", "user", id, "Set a new password for "+target.Name)
+	audit(s.DB, 0, u.ID, "user.password", "user", id, "Set a new password for "+target.Name)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 	return nil
 }
