@@ -42,6 +42,8 @@ in its built-in database or in MySQL / MariaDB.
 - **Everything is logged**: who did what, when, and who approved it. The Admin sees one log across all projects.
 - **Excel import**: drop in a whole workbook. Each sheet becomes a category with its own columns; title rows,
   summary sheets and empty placeholder rows are skipped. Re-importing updates instead of duplicating. Export back to Excel any time.
+  A **sample template** shows how to lay out a sheet (instructions, examples, notes on every heading, drop-down lists),
+  and before importing you can choose which row has the headings and what each column is.
 - **Backups**: one click downloads a complete copy.
 
 ## Download and run
