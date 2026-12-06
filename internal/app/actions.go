@@ -307,6 +307,8 @@ type ItemInput struct {
 	FaultDate      string            `json:"fault_date"`
 	AssignedTo     string            `json:"assigned_to"`
 	AssignedUserID *int64            `json:"assigned_user_id"`
+	EmployeeID     *int64            `json:"employee_id"`
+	NewEmployee    *EmployeeInput    `json:"new_employee"` // added to the employees list when saved
 	PurchaseDate   string            `json:"purchase_date"`
 	WarrantyExpiry string            `json:"warranty_expiry"`
 	// Opening stock when creating. For assets, where the asset is.
@@ -362,20 +364,17 @@ func (in *ItemInput) clean(c *actionCtx) (isAsset bool, err error) {
 		if _, ok := assetConditions[in.Condition]; !ok {
 			return false, bad("Unknown condition.")
 		}
-		if in.AssignedUserID != nil && *in.AssignedUserID == 0 {
-			in.AssignedUserID = nil
+		name, uid, eid, _, err := c.resolveHolder(holderInput{AssignedTo: &in.AssignedTo, AssignedUserID: in.AssignedUserID, EmployeeID: in.EmployeeID, NewEmployee: in.NewEmployee})
+		if err != nil {
+			return false, err
 		}
-		if in.AssignedUserID != nil {
-			var name string
-			if err := c.tx.QueryRow(`SELECT u.name FROM users u JOIN project_members m ON m.user_id=u.id WHERE u.id=? AND m.project_id=?`, *in.AssignedUserID, c.pid()).Scan(&name); err != nil {
-				return false, bad("That person isn't in this project.")
-			}
-			if in.AssignedTo == "" {
-				in.AssignedTo = name
-			}
+		in.AssignedTo, in.AssignedUserID, in.EmployeeID, in.NewEmployee = name, uid, eid, nil
+		// Given to someone means it's in use, not on the shelf.
+		if name != "" && in.Status == "in_stock" {
+			in.Status = "deployed"
 		}
 	} else {
-		in.Status, in.Condition, in.Fault, in.FaultDate, in.AssignedTo, in.AssignedUserID = "", "", "", "", "", nil
+		in.Status, in.Condition, in.Fault, in.FaultDate, in.AssignedTo, in.AssignedUserID, in.EmployeeID, in.NewEmployee = "", "", "", "", "", nil, nil, nil
 	}
 	if in.SKU != "" {
 		var other int64
@@ -393,12 +392,12 @@ func nullStr(s string) any {
 	return s
 }
 
-const itemWriteCols = `sku,name,description,category_id,unit,barcode,cost,price,reorder_level,custom,serial,brand,model,status,condition,fault,fault_date,assigned_to,assigned_user_id,purchase_date,warranty_expiry`
+const itemWriteCols = `sku,name,description,category_id,unit,barcode,cost,price,reorder_level,custom,serial,brand,model,status,condition,fault,fault_date,assigned_to,assigned_user_id,employee_id,purchase_date,warranty_expiry`
 
 func (in *ItemInput) values() []any {
 	custom, _ := json.Marshal(in.Custom)
 	return []any{nullStr(in.SKU), in.Name, in.Description, in.CategoryID, in.Unit, in.Barcode, in.Cost, in.Price, in.ReorderLevel, string(custom),
-		in.Serial, in.Brand, in.Model, in.Status, in.Condition, in.Fault, in.FaultDate, in.AssignedTo, in.AssignedUserID, in.PurchaseDate, in.WarrantyExpiry}
+		in.Serial, in.Brand, in.Model, in.Status, in.Condition, in.Fault, in.FaultDate, in.AssignedTo, in.AssignedUserID, in.EmployeeID, in.PurchaseDate, in.WarrantyExpiry}
 }
 
 func runItemCreate(c *actionCtx, payload json.RawMessage) (any, string, error) {
@@ -416,7 +415,7 @@ func runItemCreate(c *actionCtx, payload json.RawMessage) (any, string, error) {
 		in.ReorderLevel = 0
 	}
 	t := now()
-	res, err := c.tx.Exec(`INSERT INTO items(project_id,`+itemWriteCols+`,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	res, err := c.tx.Exec(`INSERT INTO items(project_id,`+itemWriteCols+`,created_at,updated_at) VALUES(`+strings.Repeat("?,", strings.Count(itemWriteCols, ",")+3)+`?)`,
 		append(append([]any{c.pid()}, in.values()...), t, t)...)
 	if err != nil {
 		return nil, "", err
@@ -476,7 +475,7 @@ func runItemUpdate(c *actionCtx, payload json.RawMessage) (any, string, error) {
 		in.Barcode = old.Barcode
 	}
 	if a.Hides("assigned_to") {
-		in.AssignedTo, in.AssignedUserID = old.AssignedTo, old.AssignedUserID
+		in.AssignedTo, in.AssignedUserID, in.EmployeeID, in.NewEmployee = old.AssignedTo, old.AssignedUserID, old.EmployeeID, nil
 	}
 	if a.Hides("purchase") {
 		in.PurchaseDate, in.WarrantyExpiry = old.PurchaseDate, old.WarrantyExpiry
@@ -602,14 +601,13 @@ func (s *Server) handleRestoreItem(w http.ResponseWriter, r *http.Request, a *Ac
 // runAssetAssign changes who has an asset, its status and condition, and optionally where it is.
 func runAssetAssign(c *actionCtx, payload json.RawMessage) (any, string, error) {
 	var in struct {
-		ID             int64   `json:"id"`
-		Status         *string `json:"status"`
-		Condition      *string `json:"condition"`
-		Fault          *string `json:"fault"`
-		AssignedTo     *string `json:"assigned_to"`
-		AssignedUserID *int64  `json:"assigned_user_id"`
-		LocationID     int64   `json:"location_id"`
-		Note           string  `json:"note"`
+		holderInput
+		ID         int64   `json:"id"`
+		Status     *string `json:"status"`
+		Condition  *string `json:"condition"`
+		Fault      *string `json:"fault"`
+		LocationID int64   `json:"location_id"`
+		Note       string  `json:"note"`
 	}
 	if err := json.Unmarshal(payload, &in); err != nil {
 		return nil, "", bad("The details could not be read.")
@@ -621,6 +619,7 @@ func runAssetAssign(c *actionCtx, payload json.RawMessage) (any, string, error) 
 	if !it.IsAsset {
 		return nil, "", bad("Only assets can be assigned.")
 	}
+	origStatus := it.Status
 	var ch []string
 	if in.Status != nil && *in.Status != it.Status {
 		if _, ok := assetStatuses[*in.Status]; !ok {
@@ -651,25 +650,31 @@ func runAssetAssign(c *actionCtx, payload json.RawMessage) (any, string, error) 
 			}
 		}
 	}
-	if in.AssignedUserID != nil || in.AssignedTo != nil {
-		var uid *int64
-		name := ""
-		if in.AssignedTo != nil {
-			name = strings.TrimSpace(*in.AssignedTo)
+	if in.given() {
+		name, uid, eid, added, err := c.resolveHolder(in.holderInput)
+		if err != nil {
+			return nil, "", err
 		}
-		if in.AssignedUserID != nil && *in.AssignedUserID != 0 {
-			if err := c.tx.QueryRow(`SELECT u.name FROM users u JOIN project_members m ON m.user_id=u.id WHERE u.id=? AND m.project_id=?`, *in.AssignedUserID, c.pid()).Scan(&name); err != nil {
-				return nil, "", bad("That person isn't in this project.")
-			}
-			uid = in.AssignedUserID
+		if added != "" {
+			ch = append(ch, added)
 		}
-		if name != it.AssignedTo || !sameID(uid, it.AssignedUserID) {
+		if name != it.AssignedTo || !sameID(uid, it.AssignedUserID) || !sameID(eid, it.EmployeeID) {
 			if name == "" {
 				ch = append(ch, "returned from "+orDash(it.AssignedTo))
 			} else {
 				ch = append(ch, "assigned to "+name)
 			}
-			it.AssignedTo, it.AssignedUserID = name, uid
+			// Given out it's in use; handed back it's on the shelf again, unless a status was chosen.
+			chose := in.Status != nil && *in.Status != origStatus
+			if !chose && name != "" && it.Status == "in_stock" {
+				ch = append(ch, "status "+assetStatuses["in_stock"]+" → "+assetStatuses["deployed"])
+				it.Status = "deployed"
+			}
+			if !chose && name == "" && it.Status == "deployed" {
+				ch = append(ch, "status "+assetStatuses["deployed"]+" → "+assetStatuses["in_stock"])
+				it.Status = "in_stock"
+			}
+			it.AssignedTo, it.AssignedUserID, it.EmployeeID = name, uid, eid
 		}
 	}
 	if in.LocationID != 0 {
@@ -703,8 +708,8 @@ func runAssetAssign(c *actionCtx, payload json.RawMessage) (any, string, error) 
 	if len(ch) == 0 {
 		return nil, "", bad("Nothing changed.")
 	}
-	if _, err := c.tx.Exec(`UPDATE items SET status=?, condition=?, fault=?, fault_date=?, assigned_to=?, assigned_user_id=?, updated_at=? WHERE id=?`,
-		it.Status, it.Condition, it.Fault, it.FaultDate, it.AssignedTo, it.AssignedUserID, now(), it.ID); err != nil {
+	if _, err := c.tx.Exec(`UPDATE items SET status=?, condition=?, fault=?, fault_date=?, assigned_to=?, assigned_user_id=?, employee_id=?, updated_at=? WHERE id=?`,
+		it.Status, it.Condition, it.Fault, it.FaultDate, it.AssignedTo, it.AssignedUserID, it.EmployeeID, now(), it.ID); err != nil {
 		return nil, "", err
 	}
 	summary := itemLabel(it.Name, it.SKU) + ": " + strings.Join(ch, ", ")

@@ -1,7 +1,8 @@
 import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, emptyState, badge, debounce, confirmDialog, toast, modal, MOVE_LABEL } from '../ui.js';
 import { api, download } from '../api.js';
-import { state, can, level, isFull, hides, go, actionResult, refreshMeta, P, L, on, kindLabel, KINDS, KIND_HELP } from '../app.js';
+import { state, can, level, isFull, hides, go, actionResult, refreshMeta, P, L, on, kindLabel, KINDS, KIND_HELP, seesHolders } from '../app.js';
 import { moveQty, placeText } from './dashboard.js';
+import { holderPicker, loadEmployees } from './holder.js';
 
 const PAGE = 100;
 const STATUS_KIND = { in_stock: 'blue', deployed: 'ok', repair: 'warn', reserved: 'gray', disposed: 'gray' };
@@ -11,7 +12,7 @@ export const condBadge = (c) => (c ? badge(state.meta.conditions[c] || c, COND_K
 const catOf = (id) => state.meta.categories.find((c) => c.id === Number(id));
 
 export async function renderList(page, _params, query) {
-  const keys = ['q', 'category', 'location', 'status', 'condition', 'kind'];
+  const keys = ['q', 'category', 'location', 'status', 'condition', 'kind', 'assigned', 'employee', 'user'];
   const f = Object.fromEntries(keys.map((k) => [k, query.get(k) || '']));
   ['low', 'archived', 'faulty', 'mine'].forEach((k) => { f[k] = query.get(k) === '1'; });
   const tbody = h('tbody');
@@ -21,7 +22,7 @@ export async function renderList(page, _params, query) {
   let offset = 0, seq = 0;
 
   // Asset view when looking at equipment; stock view otherwise.
-  const assetMode = () => (f.category ? catOf(f.category)?.kind === 'asset' : f.kind === 'asset' || !!(f.status || f.condition || f.faulty || f.mine));
+  const assetMode = () => (f.category ? catOf(f.category)?.kind === 'asset' : f.kind === 'asset' || !!(f.status || f.condition || f.faulty || f.mine || f.assigned || f.employee || f.user));
   const customCols = () => (f.category ? (catOf(f.category)?.fields || []).filter((x) => !x.hidden).slice(0, 4) : []);
 
   function head() {
@@ -55,6 +56,7 @@ export async function renderList(page, _params, query) {
       f.q ? 'Try a different search, or clear the filters.' : null))));
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v === true ? '1' : v);
+    if ((f.employee || f.user) && query.get('name')) qs.set('name', query.get('name'));
     history.replaceState(null, '', L('/items') + (qs.toString() ? '?' + qs : ''));
   }
 
@@ -65,7 +67,7 @@ export async function renderList(page, _params, query) {
       h('td', null, h('a', { href: L(`/items/${it.id}`), 'data-link': true, class: 'strong' }, it.name), code ? h('div', { class: 'muted small mono' }, code) : null),
       !f.category ? h('td', { class: 'hide-sm' }, it.category || h('span', { class: 'muted' }, '–'), it.category_id ? h('div', { class: 'muted small' }, kindLabel(it.kind)) : null) : null,
       a ? h('td', { class: 'hide-sm small' }, it.location || h('span', { class: 'muted' }, '–'))
-        : h('td', { class: 'num' }, it.is_asset ? h('span', { class: 'small' }, it.location || '–')
+        : h('td', { class: 'num' }, it.is_asset ? h('span', { class: 'small' }, it.location || '–', it.assigned_to ? h('div', { class: 'muted' }, 'with ' + it.assigned_to) : null)
           : [h('span', { class: 'qty' + (it.qty <= 0 ? ' out' : it.low ? ' low' : '') }, fmtQty(it.qty)), ' ', h('span', { class: 'muted small' }, it.unit)]),
       a ? h('td', null, h('div', { class: 'badges' }, statusBadge(it.status), it.condition !== 'working' ? condBadge(it.condition) : null))
         : h('td', { class: 'num hide-sm' }, it.is_asset ? statusBadge(it.status) : it.reorder_level ? fmtQty(it.reorder_level) : h('span', { class: 'muted' }, '–')),
@@ -76,7 +78,7 @@ export async function renderList(page, _params, query) {
   }
 
   const set = (k) => (e) => { f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; load(); };
-  const search = h('input', { type: 'search', placeholder: 'Search name, code, serial, brand, person…', value: f.q, 'aria-label': 'Search items',
+  const search = h('input', { type: 'search', placeholder: seesHolders() ? 'Search name, code, serial, category, or a person\'s name, employee ID, phone, email…' : 'Search name, code, serial, brand, category…', value: f.q, 'aria-label': 'Search items',
     oninput: debounce((e) => { f.q = e.target.value.trim(); load(); }, 200) });
   const cats = state.meta.categories;
   const catSel = select([['', 'All categories'], ...cats.map((c) => [c.id, c.name])], f.category, { 'aria-label': 'Category', onchange: set('category') });
@@ -85,6 +87,11 @@ export async function renderList(page, _params, query) {
   const hasAssets = cats.some((c) => c.kind === 'asset');
   const statusSel = hasAssets ? select([['', 'Any status'], ...Object.entries(state.meta.statuses)], f.status, { 'aria-label': 'Status', onchange: set('status') }) : null;
   const condSel = hasAssets ? select([['', 'Any condition'], ...Object.entries(state.meta.conditions)], f.condition, { 'aria-label': 'Condition', onchange: set('condition') }) : null;
+  const assignedSel = hasAssets && seesHolders() ? select([['', 'Given out or not'], ['1', 'Given to someone (in use)'], ['0', 'Not given to anyone']], f.assigned, { 'aria-label': 'Given out', onchange: set('assigned') }) : null;
+  // Looking at one person's things (from the Employees page): say whose, and offer to see everything again.
+  const whose = f.employee || f.user ? h('div', { class: 'notice info' }, icon('badge'),
+    h('span', null, 'Showing what ', h('b', null, query.get('name') || 'this person'), ' has.'),
+    h('a', { href: L('/items'), 'data-link': true, class: 'go' }, 'Show everything')) : null;
   const chip = (k, label) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: f[k], onchange: set(k) }), label);
 
   page.append(
@@ -93,11 +100,12 @@ export async function renderList(page, _params, query) {
       h('div', { class: 'actions' },
         can('data.export') ? h('button', { class: 'btn', onclick: () => download(P('/export/items.xlsx')).catch((e) => toast(e.message, 'error')) }, icon('download'), 'Export to Excel') : null,
         level('items.create') !== 'none' ? h('a', { class: 'btn primary', href: L('/items/new' + (f.category ? '?category=' + f.category : '')), 'data-link': true }, icon('plus'), 'Add') : null)),
-    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 16), search), kindSel, catSel, locSel, statusSel, condSel,
+    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 16), search), kindSel, catSel, locSel, assignedSel, statusSel, condSel,
       hasAssets ? chip('faulty', 'Faulty') : null,
       !state.ownOnly && state.meta.people.some((p) => p.id === state.me.id) ? chip('mine', 'Mine') : null,
       cats.some((c) => c.kind !== 'asset') || !cats.length ? chip('low', 'Low stock') : null,
       isFull() ? chip('archived', 'Deleted') : null),
+    whose,
     h('div', { class: 'card flush' }, h('div', { class: 'scroll-x' }, h('table', { class: 'table' }, thead, tbody))),
     h('div', { class: 'center pad' }, more),
   );
@@ -224,17 +232,19 @@ function assetCard(it, r, reload) {
     it.fault ? h('div', { class: 'notice warn' }, icon('alert'), h('span', null, it.fault, it.fault_date ? h('span', { class: 'muted' }, ' · since ' + it.fault_date) : null)) : null,
     h('dl', { class: 'details' },
       on('locations') ? [h('dt', null, 'Where'), h('dd', null, it.location || '–')] : null,
-      hides('assigned_to') ? null : [h('dt', null, 'Assigned to'), h('dd', null, it.assigned_to || '–')]),
+      hides('assigned_to') ? null : [h('dt', null, 'Assigned to'), h('dd', null, it.assigned_to || '–',
+        (it.employee_id || it.assigned_user_id) && seesHolders() ? h('div', null, h('a', { class: 'small', 'data-link': true,
+          href: L(`/items?${it.employee_id ? 'employee=' + it.employee_id : 'user=' + it.assigned_user_id}&name=${encodeURIComponent(it.assigned_to)}`) }, `Everything ${it.assigned_to} has`)) : null)]),
     btns.length ? h('div', { class: 'btn-row' }, btns) : null);
 }
 
-function assignDialog(it, reload) {
-  const people = state.meta.people;
-  const personSel = select([['', '– Nobody / someone not on the team –'], ...people.map((p) => [p.id, p.name])], it.assigned_user_id || '');
-  const who = h('input', { value: it.assigned_user_id ? '' : it.assigned_to, placeholder: 'Name, desk or department' });
-  personSel.addEventListener('change', () => { who.disabled = !!personSel.value; if (personSel.value) who.value = ''; });
-  who.disabled = !!personSel.value;
+async function assignDialog(it, reload) {
   const status = select(Object.entries(state.meta.statuses), it.status);
+  // Given to someone it's in use; back to nobody it's in stock. (Can still be changed by hand.)
+  const holder = holderPicker(it, await loadEmployees(), { onChange: (someone) => {
+    if (someone && status.value === 'in_stock') status.value = 'deployed';
+    if (!someone && status.value === 'deployed') status.value = 'in_stock';
+  } });
   const cond = select(Object.entries(state.meta.conditions), it.condition);
   const fault = h('input', { value: it.fault, placeholder: 'What is wrong (if anything)' });
   const loc = select([['', '– Keep where it is –'], ...state.meta.locations.map((l) => [l.id, l.path])], '');
@@ -242,13 +252,13 @@ function assignDialog(it, reload) {
   modal({ title: `${it.name}`, wide: true,
     body: h('div', null,
       level('assets.assign') === 'request' ? h('div', { class: 'notice info' }, icon('inbox'), h('span', null, 'This will need approval before it takes effect.')) : null,
-      h('div', { class: 'grid2' }, field('Assigned to (team member)', personSel), field('…or someone else', who)),
+      holder.el,
       h('div', { class: 'grid2' }, field('Status', status), field('Condition', cond)),
       field('Fault', fault),
       h('div', { class: 'grid2' }, on('locations') ? field('Move to', loc) : null, field('Note', note))),
     actions: [{ label: 'Cancel' }, { label: 'Save', kind: 'primary', submit: true, onClick: async () => {
-      const body = { status: status.value, condition: cond.value, fault: fault.value, note: note.value,
-        assigned_user_id: personSel.value ? Number(personSel.value) : 0, assigned_to: personSel.value ? '' : who.value };
+      if (!holder.check()) return false;
+      const body = { status: status.value, condition: cond.value, fault: fault.value, note: note.value, ...holder.value() };
       if (loc.value) body.location_id = Number(loc.value);
       try { actionResult(await api.post(P(`/items/${it.id}/assign`), body), 'Saved.'); reload(); } catch (e) { toast(e.message, 'error'); return false; }
     } }] });
@@ -291,8 +301,10 @@ export async function renderForm(page, { id }, query) {
   const status = select(Object.entries(state.meta.statuses), it.status || 'in_stock');
   const cond = select(Object.entries(state.meta.conditions), it.condition || 'working');
   const fault = inp(it.fault);
-  const person = select([['', '– Not a team member –'], ...state.meta.people.map((p) => [p.id, p.name])], it.assigned_user_id || '');
-  const assignedTo = inp(it.assigned_user_id ? '' : it.assigned_to, { placeholder: 'Name, desk or department' });
+  const holder = hides('assigned_to') ? null : holderPicker(it, await loadEmployees(), { onChange: (someone) => {
+    if (someone && status.value === 'in_stock') status.value = 'deployed';
+    if (!someone && status.value === 'deployed') status.value = 'in_stock';
+  } });
   const purchase = inp(it.purchase_date, { type: 'date' }), warrantyIn = inp(it.warranty_expiry, { type: 'date' });
   const customBox = h('div', { class: 'custom-fields' });
   const customInputs = {};
@@ -307,7 +319,7 @@ export async function renderForm(page, { id }, query) {
     h('div', { class: 'grid3' }, field('Asset ID', sku), field('Brand', brand), field('Model', model)),
     h('div', { class: 'grid3' }, hides('serial') ? h('div') : field('Serial number', serial), field('Status', status), field('Condition', cond)),
     field('Fault (if any)', fault),
-    hides('assigned_to') ? null : h('div', { class: 'grid2' }, field('Assigned to (team member)', person), field('…or someone else', assignedTo)),
+    holder?.el,
     h('div', { class: 'grid3' }, hides('purchase') ? h('div') : field('Purchase date', purchase), hides('purchase') ? h('div') : field('Warranty until', warrantyIn),
       hides('cost') ? h('div') : field('Cost', cost)));
   const places = on('locations');
@@ -348,8 +360,6 @@ export async function renderForm(page, { id }, query) {
     customBox.append(grid);
   }
   catSel.addEventListener('change', () => { drawKind(); drawCustom(); });
-  person.addEventListener('change', () => { assignedTo.disabled = !!person.value; });
-  assignedTo.disabled = !!person.value;
 
   const btn = h('button', { class: 'btn primary', type: 'submit' }, editing ? 'Save changes' : 'Add');
   const cancelHref = editing ? L(`/items/${id}`) : L('/items');
@@ -363,9 +373,9 @@ export async function renderForm(page, { id }, query) {
       category_id: catSel.value ? Number(catSel.value) : null,
       cost: Number(cost.value || 0), price: Number(price.value || 0), reorder_level: Number(reorder.value || 0), custom,
     };
+    if (a && holder && !holder.check()) return;
     if (a) Object.assign(body, { brand: brand.value, model: model.value, serial: serial.value, status: status.value, condition: cond.value, fault: fault.value,
-      assigned_user_id: person.value ? Number(person.value) : null, assigned_to: person.value ? '' : assignedTo.value,
-      purchase_date: purchase.value, warranty_expiry: warrantyIn.value });
+      purchase_date: purchase.value, warranty_expiry: warrantyIn.value }, holder ? holder.value() : {});
     // With Sites & locations off, the server puts it in the one place.
     if (!editing && a && places && openLoc.value) body.opening_location_id = Number(openLoc.value);
     if (!editing && !a && Number(openQty.value) > 0) { body.opening_qty = Number(openQty.value); if (places) body.opening_location_id = Number(openLoc.value); }

@@ -321,6 +321,25 @@ CREATE TABLE security_questions(
 ALTER TABLE projects ADD COLUMN features_off TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE projects ADD COLUMN kind_labels TEXT NOT NULL DEFAULT '{}';
 `,
+	// v5: employees, who hold equipment without signing in, and who has each asset
+	`
+CREATE TABLE employees(
+  id INTEGER PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  department TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX employees_name ON employees(project_id, name);
+ALTER TABLE items ADD COLUMN employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL;
+CREATE INDEX items_employee ON items(employee_id);
+`,
 }
 
 func migrate(db *DB) error {
