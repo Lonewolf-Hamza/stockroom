@@ -1,4 +1,4 @@
-# Push a tag like v0.1.0 and this builds the Mac, Windows and Linux downloads
+# Push a tag like v0.1.0 and this builds the Mac, Windows, Linux and Android downloads
 # and attaches them to a GitHub Release.
 name: Release
 on:
@@ -17,9 +17,32 @@ jobs:
       - run: go test ./...
       - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
       - run: scripts/build.sh "${GITHUB_REF_NAME}"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Android app
+        env:
+          STOCKROOM_VERSION: ${{ github.ref_name }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          # Every release must be signed with the same key, or phones can't update the app.
+          [ -n "$ANDROID_KEYSTORE_B64" ] || { echo "The ANDROID_KEYSTORE_B64 secret is missing."; exit 1; }
+          echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/stockroom.p12"
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/stockroom.p12"
+          gradle -p android --no-daemon assembleRelease
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          cp "$apk" "dist/Stockroom-${GITHUB_REF_NAME}-android.apk"
+          cp "$apk" dist/Stockroom-android.apk   # fixed name for .../releases/latest/download/
+          rm -f "$RUNNER_TEMP/stockroom.p12"
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.zip
             dist/*.exe
+            dist/*.apk
           generate_release_notes: true

@@ -47,6 +47,7 @@ Stockroom says so and opens in the web browser instead.
 | Older Intel Mac | `Stockroom-vX.Y.Z-mac-intel.zip` |
 | Linux PC or server | `Stockroom-vX.Y.Z-linux-x64.zip` |
 | Raspberry Pi 4/5 or ARM server | `Stockroom-vX.Y.Z-linux-arm64.zip` |
+| **Android phones and tablets** | `Stockroom-vX.Y.Z-android.apk`. Easiest from the **Phone app** page: see below. |
 
 ## Mac and Linux
 
@@ -69,6 +70,28 @@ If they can't connect:
    service installer opens the port for you.
 2. **Same network:** they must be on the office network or VPN, not guest Wi-Fi.
 3. **Changing address:** the server's address can change when it restarts. Ask IT for a fixed (reserved) IP address, or a name such as `stockroom.company.local`.
+
+### Phones: the Android app
+
+Everyone who has an account can get the app from Stockroom itself:
+
+1. On a computer, sign in to Stockroom and open **Phone app** (in the menu, or the phone icon next to
+   your name). It shows a QR code.
+2. Scan it with the phone's camera (the phone must be on the office Wi-Fi or VPN). It opens a page with
+   **Download the app**. Install the downloaded file; Android may ask to allow installing apps from the
+   browser.
+3. Tap **Open in the app** on that page. The app connects to your Stockroom by itself. Then sign in with
+   the usual username and password.
+
+The app shows the same inventory as the computers, live: there is nothing to sync by hand. It works
+while the phone can reach the Stockroom server. Exports and backups are saved where you choose, and
+invoices print or save as PDF through Android's print screen. To use a different server, open
+**Phone app** inside the app and tap **Connect to a different Stockroom**.
+
+If Stockroom runs only on one PC (the Windows app's "On this computer"), phones can connect only while
+**Let others on our network use it too** is ticked (Start menu → **Stockroom settings**).
+
+iPhones and iPads use the address in Safari.
 
 Next, add your team (**Team & access** in a project) and import your Excel workbook (**Import from Excel**).
 

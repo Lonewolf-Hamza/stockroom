@@ -4,11 +4,11 @@ Inventory software for any business: shops, warehouses, workshops, clinics, offi
 It replaces the Excel sheets people use to track stock today.
 
 On **Windows** it's an app you install, which opens in its own window. Use it on its own on one PC,
-or connect everyone's app to the company's Stockroom server. Macs, phones and tablets use the same
-inventory in a browser. It also runs on **Mac and Linux**, and nothing else needs to be installed. On a server it runs as a Windows service or a Linux systemd service, keeping its data
+or connect everyone's app to the company's Stockroom server. **Android** phones get their own app, which
+shows the same inventory live; Macs and iPhones use it in a browser. It also runs on **Mac and Linux**, and nothing else needs to be installed. On a server it runs as a Windows service or a Linux systemd service, keeping its data
 in its built-in database or in MySQL / MariaDB.
 
-**[⬇ Download for Windows](https://github.com/Lonewolf-Hamza/stockroom/releases/latest/download/Stockroom-windows-setup.exe)**: always the newest version. Other systems are on the [Releases](https://github.com/Lonewolf-Hamza/stockroom/releases/latest) page.
+**[⬇ Download for Windows](https://github.com/Lonewolf-Hamza/stockroom/releases/latest/download/Stockroom-windows-setup.exe)**: always the newest version. **[⬇ Android app](https://github.com/Lonewolf-Hamza/stockroom/releases/latest/download/Stockroom-android.apk)**, or scan the QR code on Stockroom's **Phone app** page. Other systems are on the [Releases](https://github.com/Lonewolf-Hamza/stockroom/releases/latest) page.
 
 ## Guides
 
@@ -68,6 +68,7 @@ and read `START-HERE.txt`. On Windows, run the setup file and open Stockroom fro
 | Mac (M1/M2/M3/M4) | `Stockroom-…-mac-apple-silicon.zip` |
 | Mac (Intel) | `Stockroom-…-mac-intel.zip` |
 | Linux | `Stockroom-…-linux-x64.zip` or `…-linux-arm64.zip` (Raspberry Pi) |
+| Android phone or tablet | `Stockroom-…-android.apk` |
 
 The builds aren't code-signed yet, so Windows and macOS warn the first time. `START-HERE.txt` explains how to get past it.
 
@@ -88,6 +89,7 @@ go test ./...                 # tests: permissions, approvals, stock rules, impo
 STOCKROOM_TEST_MYSQL=mysql://root:pw@127.0.0.1:3306/ go test ./internal/app/   # same tests on MySQL/MariaDB
 go run . --data ./devdata     # run locally
 scripts/build.sh v0.1.0       # build all platforms into dist/
+gradle -p android assembleRelease   # the Android app (JDK 17 + Android SDK)
 ```
 
 Pushing a tag like `v0.1.0` makes GitHub Actions build every platform and publish a Release.
@@ -97,6 +99,7 @@ main.go                    start-up: settings, database, HTTPS, backup/copy comm
 service_windows.go         running as a Windows service
 desktop.go, window_*.go    the Windows app: its own window, "this computer" or "company server"
 desktop/                   the app's welcome screen, icon and installer (NSIS)
+android/                   the Android app (Java, Gradle): Stockroom in its own window, file saving, printing
 deploy/                    Linux systemd unit and installer, Windows service scripts
 internal/app/db.go         SQLite schema and migrations
 internal/app/store.go      MySQL/MariaDB: connection, schema, SQL translation
@@ -110,5 +113,6 @@ internal/app/items.go      items and assets, sites, categories, dashboard, histo
 internal/app/tickets.go    faults and repairs
 internal/app/invoices.go   sales invoices, supplier bills, customers and suppliers
 internal/app/importexport.go  Excel/CSV import and Excel export
+internal/app/phone.go      the Phone app page: network address and QR codes
 web/static/                the browser app
 ```

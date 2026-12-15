@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version comes from the release tag (STOCKROOM_VERSION=v1.2.3); 1.2.3 becomes version code 10203.
+def ver = (System.getenv('STOCKROOM_VERSION') ?: 'v0.0.0').replaceFirst(/^v/, '')
+def nums = (ver.replaceAll(/[^0-9.].*$/, '').tokenize('.') + ['0', '0', '0']).take(3).collect { it.toInteger() }
+def keystore = System.getenv('ANDROID_KEYSTORE')
+
+android {
+    namespace 'io.github.lonewolfhamza.stockroom'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.lonewolfhamza.stockroom'
+        minSdk 24
+        targetSdk 35
+        versionCode Math.max(1, nums[0] * 10000 + nums[1] * 100 + nums[2])
+        versionName ver
+    }
+
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storeType 'pkcs12'
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'stockroom'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Without the release key (a test build), sign with the debug key so it still installs.
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
