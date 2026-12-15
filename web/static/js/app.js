@@ -215,10 +215,13 @@ function projectNav() {
   return n.filter((x) => x[3]).map(([p, ic, label]) => [L(p), ic, label]);
 }
 
+// Inside the Android app, the Phone app page is where you connect to a different Stockroom.
+const phoneLabel = () => (phone.inApp() ? 'Switch Stockroom' : 'Phone app');
+
 function globalNav() {
   const n = [['/', 'grid', 'Projects']];
   if (isAdmin()) n.push(['/people', 'users', 'People'], ['/log', 'clock', 'Activity log (all)']);
-  if (!phone.inApp()) n.push(['/phone', 'phone', 'Phone app']);
+  n.push(['/phone', 'phone', phoneLabel()]);
   n.push(['/account', 'lock', 'My password']);
   return n;
 }
@@ -271,7 +274,7 @@ function buildShell(pid) {
     h('div', { class: 'me' },
       h('div', { class: 'avatar' }, (state.me.name || '?').slice(0, 1).toUpperCase()),
       h('a', { class: 'me-text', href: '/account', 'data-link': true }, h('div', { class: 'me-name' }, state.me.name), h('div', { class: 'me-role' }, state.me.is_admin ? 'Admin' : state.me.username)),
-      phone.inApp() ? null : h('a', { class: 'icon-btn', href: '/phone', 'data-link': true, title: 'Phone app', 'aria-label': 'Phone app' }, icon('phone')),
+      h('a', { class: 'icon-btn', href: '/phone', 'data-link': true, title: phoneLabel(), 'aria-label': phoneLabel() }, icon('phone')),
       h('button', { class: 'icon-btn', title: 'Sign out', 'aria-label': 'Sign out', onclick: logout }, icon('logout'))));
   const topbar = h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Menu', onclick: () => document.body.classList.toggle('nav-open') }, icon('menu')),
