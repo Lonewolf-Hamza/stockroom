@@ -14,6 +14,7 @@ import * as faults from './pages/faults.js';
 import * as invoices from './pages/invoices.js';
 import * as admin from './pages/admin.js';
 import * as employees from './pages/employees.js';
+import * as phone from './pages/phone.js';
 
 // Shared state: who is signed in, the current project, and lookup lists for it.
 export const state = {
@@ -102,6 +103,7 @@ const globalRoutes = [
   ['/people', admin.renderPeople],
   ['/log', admin.renderLog],
   ['/account', settings.renderAccount],
+  ['/phone', phone.render],
 ];
 
 function match(routes, path) {
@@ -126,6 +128,7 @@ let main, shellFor, renderSeq = 0;
 async function route() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
   const query = new URLSearchParams(location.search);
+  if (path === '/android') { main = null; return phone.renderLanding(document.getElementById('app')); }
   if (path === '/setup' || path === '/login' || !state.me) return renderPublic(path, query);
   if (state.me.must_change_password) return auth.renderForcePassword(document.getElementById('app'));
 
@@ -215,6 +218,7 @@ function projectNav() {
 function globalNav() {
   const n = [['/', 'grid', 'Projects']];
   if (isAdmin()) n.push(['/people', 'users', 'People'], ['/log', 'clock', 'Activity log (all)']);
+  if (!phone.inApp()) n.push(['/phone', 'phone', 'Phone app']);
   n.push(['/account', 'lock', 'My password']);
   return n;
 }
@@ -267,6 +271,7 @@ function buildShell(pid) {
     h('div', { class: 'me' },
       h('div', { class: 'avatar' }, (state.me.name || '?').slice(0, 1).toUpperCase()),
       h('a', { class: 'me-text', href: '/account', 'data-link': true }, h('div', { class: 'me-name' }, state.me.name), h('div', { class: 'me-role' }, state.me.is_admin ? 'Admin' : state.me.username)),
+      phone.inApp() ? null : h('a', { class: 'icon-btn', href: '/phone', 'data-link': true, title: 'Phone app', 'aria-label': 'Phone app' }, icon('phone')),
       h('button', { class: 'icon-btn', title: 'Sign out', 'aria-label': 'Sign out', onclick: logout }, icon('logout'))));
   const topbar = h('header', { class: 'topbar' },
     h('button', { class: 'icon-btn', 'aria-label': 'Menu', onclick: () => document.body.classList.toggle('nav-open') }, icon('menu')),
@@ -328,6 +333,8 @@ export async function enterApp(to = '/') {
   go(to, { replace: true });
   if (state.me && !state.me.must_change_password && !state.securitySet) {
     toast('Tip: set up security questions under My password, so you can reset it yourself if you forget it.', 'pending');
+  } else if (state.me) {
+    phone.tip();
   }
 }
 

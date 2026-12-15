@@ -48,6 +48,11 @@ export async function download(path) {
   const blob = await res.blob();
   const cd = res.headers.get('Content-Disposition') || '';
   const m = cd.match(/filename="([^"]+)"/);
+  if (window.StockroomAndroid) { // the Android app saves it where the person chooses
+    const data = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+    window.StockroomAndroid.saveFile(m ? m[1] : 'download', blob.type || 'application/octet-stream', data);
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = m ? m[1] : 'download';

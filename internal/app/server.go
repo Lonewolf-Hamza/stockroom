@@ -19,6 +19,7 @@ type Server struct {
 	SetupToken string // required to create the Owner account on first run
 	TrustProxy bool   // behind a reverse proxy (IIS, nginx, Caddy): trust X-Forwarded-For / -Proto
 	Static     fs.FS
+	PhoneURLs  func() []string // addresses phones on the network can use, when opened on this computer
 
 	mu         sync.Mutex
 	loginFails map[string][]time.Time
@@ -103,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/users/{id}/password", s.auth(s.handleResetPassword))
 	mux.HandleFunc("GET /api/audit", s.auth(s.handleAuditAll))
 	mux.HandleFunc("GET /api/backup", s.auth(s.handleBackup))
+	mux.HandleFunc("GET /api/phone", s.auth(s.handlePhone))
+	mux.HandleFunc("GET /api/qr", s.auth(s.handleQR))
 
 	// Inside one project: /api/p/{pid}/...
 	p := func(method, path string, h projHandler) {

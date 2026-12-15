@@ -137,6 +137,7 @@ export async function renderAccount(page) {
     h('div', { class: 'creds mono' }, location.hostname === 'localhost' || location.hostname === '127.0.0.1'
       ? 'This computer\'s network address (shown in the Stockroom window when it starts), e.g. http://192.168.1.20:8080'
       : location.origin),
+    h('p', null, 'On Android phones, use the app: see ', h('a', { href: '/phone', 'data-link': true }, 'Phone app'), '.'),
     h('p', { class: 'muted small' }, `Stockroom ${state.version}`)));
 }
 

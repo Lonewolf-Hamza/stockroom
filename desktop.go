@@ -133,6 +133,11 @@ func (d *desktopApp) startLocal() error {
 		}
 		d.db = db
 		d.srv = &app.Server{DB: db, Version: version, Static: web.Static}
+		d.srv.PhoneURLs = func() []string { // only while sharing on the network is on
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			return append([]string(nil), d.shareURL...)
+		}
 		var n int
 		db.QueryRow(`SELECT COUNT(*) FROM users WHERE is_owner=1`).Scan(&n)
 		if n == 0 {

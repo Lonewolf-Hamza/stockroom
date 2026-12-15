@@ -434,3 +434,11 @@ details > summary { cursor: pointer; color: var(--accent); font-size: .9em; marg
 }
 /* The printable invoice is always on white paper, even in dark mode. */
 .print-page { --bg: #fff; --surface: #fff; --surface-2: #f3f4f6; --text: #1b1f24; --muted: #5f6873; --border: #e2e5ea; color: var(--text); background: #fff; }
+
+/* Phone app */
+.qr { display: block; width: 240px; height: 240px; margin: 4px auto 10px; image-rendering: pixelated; border-radius: 6px; }
+.phone .card.center { text-align: center; }
+.phone .card.center .btn { margin: 4px; }
+.steps { padding-left: 1.3em; }
+.steps li { margin-bottom: 12px; }
+.steps .btn.block { margin-bottom: 4px; }

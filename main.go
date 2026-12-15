@@ -266,6 +266,15 @@ func main() {
 		}
 		fmt.Println()
 
+		if host == "" || host == "0.0.0.0" || host == "::" {
+			srv.PhoneURLs = func() []string {
+				var out []string
+				for _, ip := range lanIPs() {
+					out = append(out, fmt.Sprintf("%s://%s:%d/", scheme, ip, port))
+				}
+				return out
+			}
+		}
 		hs := &http.Server{Handler: logRequests(srv.Handler()), ReadHeaderTimeout: 10 * time.Second}
 		errc := make(chan error, 1)
 		go func() {
