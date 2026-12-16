@@ -143,6 +143,7 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     if (closed) return;
     closed = true;
     const top = onTop();
+    open.delete(close);
     leave(overlay);
     document.removeEventListener('keydown', onKey);
     if (top) prev?.focus?.();
@@ -187,10 +188,15 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
   );
   const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) { e.preventDefault(); dismiss(); } } }, form);
   document.body.appendChild(overlay);
+  open.add(close);
   document.addEventListener('keydown', onKey);
   setTimeout(() => (form.querySelector('[autofocus], input, select, textarea, .btn.primary') || form).focus(), 30);
   return { close, el: form };
 }
+
+// closeDialogs: the page under them is going away (the Back button), so they go too.
+const open = new Set();
+export function closeDialogs() { [...open].reverse().forEach((close) => close(null)); }
 
 // leave: a closing dialog fades out. It stops counting as a dialog at once, so nothing waits for it.
 function leave(overlay) {

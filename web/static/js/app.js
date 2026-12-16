@@ -1,4 +1,4 @@
-import { h, clear, icon, setCurrency, spinner, toast } from './ui.js';
+import { h, clear, icon, setCurrency, spinner, toast, closeDialogs } from './ui.js';
 import { api, setUnauthorizedHandler } from './api.js';
 import * as auth from './pages/auth.js';
 import * as dashboard from './pages/dashboard.js';
@@ -374,7 +374,7 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   go(a.getAttribute('href'));
 });
-window.addEventListener('popstate', () => route(places_.get(location.href)));
+window.addEventListener('popstate', () => { closeDialogs(); route(places_.get(location.href)); });
 setUnauthorizedHandler(() => {
   if (state.me) { state.me = null; main = null; toast('Your session ended. Please sign in again.', 'error'); go('/login', { replace: true }); }
 });
