@@ -36,6 +36,7 @@ export async function render(page, params, query) {
   const note = h('input', { placeholder: 'Optional' });
   const stockInfo = h('div', { class: 'stock-at muted small', 'aria-live': 'polite' });
   const btn = h('button', { class: 'btn primary', type: 'submit', disabled: true }, mode.btn);
+  const why = h('span', { class: 'muted small' }, 'Pick an item first.');
   const fromField = field('From', from);
   const qtyField = field(mode.key === 'count' ? 'Quantity counted' : 'Quantity', qty);
 
@@ -77,7 +78,7 @@ export async function render(page, params, query) {
   function setItem(r) {
     item = r;
     clear(itemBox);
-    if (!r) { btn.disabled = true; fromField.hidden = false; qtyField.hidden = false; qty.required = true; picker.show(); updateInfo(); return; }
+    if (!r) { btn.disabled = true; why.hidden = false; fromField.hidden = false; qtyField.hidden = false; qty.required = true; picker.show(); updateInfo(); return; }
     picker.hide();
     const it = r.item;
     const asset = it.is_asset;
@@ -87,7 +88,7 @@ export async function render(page, params, query) {
     itemBox.append(h('div', { class: 'picked-item' },
       h('div', null, h('div', { class: 'strong' }, it.name), h('div', { class: 'muted small' }, [it.sku, asset ? (it.location || 'not at any location') : `${fmtQty(it.qty)} ${it.unit} in stock`].filter(Boolean).join(' · '))),
       h('button', { type: 'button', class: 'btn ghost small', onclick: () => { setItem(null); picker.focus(); } }, 'Change')));
-    btn.disabled = false;
+    btn.disabled = false; why.hidden = true;
     updateInfo();
     qty.focus();
   }
@@ -116,7 +117,7 @@ export async function render(page, params, query) {
   } },
   level(mode.perm) === 'request' ? h('div', { class: 'notice info' }, icon('inbox'), h('span', null, 'A manager will need to approve this before the stock changes.')) : null,
   h('p', { class: 'muted' }, mode.help),
-  h('div', { class: 'field' }, h('label', null, 'Item'), picker.el, itemBox),
+  h('div', { class: 'field' }, h('label', { for: picker.id }, 'Item'), picker.el, itemBox),
   mode.key === 'transfer'
     ? h('div', { class: 'grid2' }, fromField, field('To', to))
     : places ? field(mode.key === 'receive' ? 'Into location' : mode.key === 'issue' ? 'From location' : 'Location', loc) : null,
@@ -125,7 +126,7 @@ export async function render(page, params, query) {
     qtyField,
     mode.key !== 'count' && mode.key !== 'transfer' ? field('Reference', ref) : h('div')),
   field('Note', note),
-  h('div', { class: 'form-foot' }, btn));
+  h('div', { class: 'form-foot' }, why, btn));
 
   page.append(h('div', { class: 'page-head' }, h('h1', null, 'Stock in / out')), tabs, form);
 
@@ -141,6 +142,7 @@ export function itemPicker(onPick) {
   const input = h('input', { type: 'search', placeholder: 'Search by name, code or serial, or scan a barcode', autocomplete: 'off', 'aria-label': 'Find item', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false' });
   const list = h('ul', { class: 'picker-list', role: 'listbox', id: 'picker-' + ++pickers, hidden: true });
   input.setAttribute('aria-controls', list.id);
+  input.id = list.id + '-find';
   let results = [], active = 0, seq = 0, none = '';
 
   function draw() {
@@ -181,5 +183,5 @@ export function itemPicker(onPick) {
     }
   });
   const el = h('div', { class: 'picker' }, h('div', { class: 'search' }, icon('barcode', 16), input), list);
-  return { el, focus: () => input.focus(), show: () => { el.hidden = false; }, hide: () => { el.hidden = true; } };
+  return { el, id: input.id, focus: () => input.focus(), show: () => { el.hidden = false; }, hide: () => { el.hidden = true; } };
 }

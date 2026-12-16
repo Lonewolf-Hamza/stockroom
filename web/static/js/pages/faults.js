@@ -1,5 +1,5 @@
 // Faults & repairs: something breaks, someone reports it, someone fixes it.
-import { h, clear, icon, field, select, fmtDate, fmtMoney, toast, modal, emptyState } from '../ui.js';
+import { h, clear, icon, field, select, fmtDate, fmtMoney, toast, modal, fieldError, emptyState } from '../ui.js';
 import { api } from '../api.js';
 import { can, hides, P, L } from '../app.js';
 import { ticketBadge } from './items.js';
@@ -49,9 +49,9 @@ function newTicket(done) {
   const desc = h('textarea', { rows: 3, required: true, placeholder: 'What is wrong? e.g. Won\'t power on, port 4 dead' });
   const by = h('input', { placeholder: 'Your name, or who reported it' });
   modal({ title: 'Report a fault', wide: true,
-    body: h('div', null, h('div', { class: 'field' }, h('label', null, 'Which device?'), picker.el, picked), field('What is wrong?', desc), field('Reported by', by)),
+    body: h('div', null, h('div', { class: 'field' }, h('label', { for: picker.id }, 'Which device?'), picker.el, picked), field('What is wrong?', desc), field('Reported by', by)),
     actions: [{ label: 'Cancel' }, { label: 'Report fault', kind: 'primary', submit: true, onClick: async () => {
-      if (!desc.value.trim()) { desc.focus(); return false; }
+      if (!desc.value.trim()) { fieldError(desc, 'Say what is wrong.'); desc.focus(); return false; }
       try {
         const r = await api.post(P('/tickets'), { item_id: item?.id || 0, description: desc.value, reported_by: by.value });
         toast(`Fault #${r.number} reported.`); await done();

@@ -1,4 +1,4 @@
-import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, emptyState, badge, debounce, confirmDialog, toast, modal, MOVE_LABEL } from '../ui.js';
+import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, emptyState, badge, debounce, confirmDialog, toast, modal, fieldError, focusSearch, MOVE_LABEL } from '../ui.js';
 import { api, download } from '../api.js';
 import { state, can, level, isFull, hides, go, actionResult, refreshMeta, P, L, on, kindLabel, KINDS, KIND_HELP, seesHolders } from '../app.js';
 import { moveQty, placeText } from './dashboard.js';
@@ -11,7 +11,7 @@ export const statusBadge = (s) => (s ? badge(state.meta.statuses[s] || s, STATUS
 export const condBadge = (c) => (c ? badge(state.meta.conditions[c] || c, COND_KIND[c] || '') : null);
 const catOf = (id) => state.meta.categories.find((c) => c.id === Number(id));
 
-export async function renderList(page, _params, query) {
+export async function renderList(page, _params, query, place) {
   const keys = ['q', 'category', 'location', 'status', 'condition', 'kind', 'assigned', 'employee', 'user'];
   const f = Object.fromEntries(keys.map((k) => [k, query.get(k) || '']));
   ['low', 'archived', 'faulty', 'mine'].forEach((k) => { f[k] = query.get(k) === '1'; });
@@ -20,6 +20,7 @@ export async function renderList(page, _params, query) {
   const countEl = h('span', { class: 'muted' });
   const more = h('button', { class: 'btn', hidden: true, onclick: () => load(true) }, 'Show more');
   let offset = 0, seq = 0;
+  let first = Math.min(500, Math.max(PAGE, place?.rows || 0)); // coming back: load as many rows as were showing
 
   // Asset view when looking at equipment; stock view otherwise.
   const assetMode = () => (f.category ? catOf(f.category)?.kind === 'asset' : f.kind === 'asset' || !!(f.status || f.condition || f.faulty || f.mine || f.assigned || f.employee || f.user));
@@ -41,11 +42,11 @@ export async function renderList(page, _params, query) {
   async function load(append = false) {
     const my = ++seq;
     if (!append) { offset = 0; head(); }
-    const p = new URLSearchParams({ limit: PAGE, offset });
+    const p = new URLSearchParams({ limit: append ? PAGE : first, offset });
     for (const [k, v] of Object.entries(f)) if (v) p.set(k, v === true ? '1' : v);
     const r = await api.get(P('/items?' + p));
     if (my !== seq) return;
-    if (!append) clear(tbody);
+    if (!append) { clear(tbody); first = PAGE; }
     r.items.forEach((it) => tbody.appendChild(row(it)));
     offset += r.items.length;
     more.hidden = offset >= r.total;
@@ -53,8 +54,12 @@ export async function renderList(page, _params, query) {
     const filtered = Object.entries(f).some(([k, v]) => v && k !== 'archived');
     if (r.total === 0) tbody.appendChild(h('tr', null, h('td', { colspan: 9 }, emptyState('box',
       filtered ? 'Nothing matches' : f.archived ? 'No deleted items' : state.ownOnly ? 'Nothing is assigned to you' : 'No items yet',
-      f.q ? 'Try part of the name or code, or clear the search and filters.' : null,
-      filtered ? h('a', { class: 'btn', href: L('/items'), 'data-link': true }, 'Clear search and filters') : null))));
+      f.q ? 'Try part of the name or code, or clear the search and filters.' : filtered || f.archived ? null : state.ownOnly ? 'Equipment assigned to you will show up here.' : level('items.create') !== 'none' ? 'Add the first one, or bring in a list from Excel.' : null,
+      filtered ? h('a', { class: 'btn', href: L('/items'), 'data-link': true }, 'Clear search and filters')
+        : f.archived || state.ownOnly ? null
+          : h('div', { class: 'btn-row center' },
+            level('items.create') !== 'none' ? h('a', { class: 'btn', href: L('/items/new'), 'data-link': true }, icon('plus'), 'Add an item') : null,
+            level('data.import') !== 'none' ? h('a', { class: 'btn', href: L('/import'), 'data-link': true }, icon('upload'), 'Import from Excel') : null)))));
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v === true ? '1' : v);
     if ((f.employee || f.user) && query.get('name')) qs.set('name', query.get('name'));
@@ -95,23 +100,29 @@ export async function renderList(page, _params, query) {
     h('a', { href: L('/items'), 'data-link': true, class: 'go' }, 'Show everything')) : null;
   const chip = (k, label) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: f[k], onchange: set(k) }), label);
 
+  // On a phone the filters are folded away behind a button, unless one is in use.
+  const bar = h('div', { class: 'toolbar filters' + (['category', 'location', 'status', 'condition', 'kind', 'assigned', 'low', 'archived', 'faulty', 'mine'].some((k) => f[k]) ? ' open' : '') },
+    h('div', { class: 'search' }, icon('search', 16), search),
+    h('button', { type: 'button', class: 'btn filter-btn', onclick: (e) => e.currentTarget.setAttribute('aria-expanded', String(bar.classList.toggle('open'))) }, 'Filters', icon('chevron', 16)),
+    kindSel, catSel, locSel, assignedSel, statusSel, condSel,
+    hasAssets ? chip('faulty', 'Faulty') : null,
+    !state.ownOnly && state.meta.people.some((p) => p.id === state.me.id) ? chip('mine', 'Mine') : null,
+    cats.some((c) => c.kind !== 'asset') || !cats.length ? chip('low', 'Low stock') : null,
+    isFull() ? chip('archived', 'Deleted') : null);
+  bar.querySelector('.filter-btn').setAttribute('aria-expanded', String(bar.classList.contains('open')));
+
   page.append(
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, state.ownOnly ? 'My equipment' : 'Items & assets'), countEl),
       h('div', { class: 'actions' },
         can('data.export') ? h('button', { class: 'btn', onclick: () => download(P('/export/items.xlsx')).catch((e) => toast(e.message, 'error')) }, icon('download'), 'Export to Excel') : null,
         level('items.create') !== 'none' ? h('a', { class: 'btn primary', href: L('/items/new' + (f.category ? '?category=' + f.category : '')), 'data-link': true }, icon('plus'), 'Add') : null)),
-    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 16), search), kindSel, catSel, locSel, assignedSel, statusSel, condSel,
-      hasAssets ? chip('faulty', 'Faulty') : null,
-      !state.ownOnly && state.meta.people.some((p) => p.id === state.me.id) ? chip('mine', 'Mine') : null,
-      cats.some((c) => c.kind !== 'asset') || !cats.length ? chip('low', 'Low stock') : null,
-      isFull() ? chip('archived', 'Deleted') : null),
-    whose,
+    bar,     whose,
     h('div', { class: 'card flush' }, h('div', { class: 'scroll-x' }, h('table', { class: 'table' }, thead, tbody))),
     h('div', { class: 'center pad' }, more),
   );
   await load();
-  setTimeout(() => search.focus(), 0);
+  if (!place) focusSearch(search);
 }
 
 export async function renderDetail(page, { id }) {
@@ -271,7 +282,7 @@ export function reportFault(it, done) {
   modal({ title: it ? `Report a fault: ${it.name}` : 'Report a fault',
     body: h('div', null, field('What is wrong?', desc), field('Reported by', by)),
     actions: [{ label: 'Cancel' }, { label: 'Report fault', kind: 'primary', submit: true, onClick: async () => {
-      if (!desc.value.trim()) { desc.focus(); return false; }
+      if (!desc.value.trim()) { fieldError(desc, 'Say what is wrong.'); desc.focus(); return false; }
       try {
         const r = await api.post(P('/tickets'), { item_id: it?.id || 0, description: desc.value, reported_by: by.value });
         toast(`Fault #${r.number} reported.`); done?.();
@@ -393,7 +404,7 @@ export async function renderForm(page, { id }, query) {
     } catch (ex) { toast(ex.message, 'error'); btn.disabled = false; }
   } },
   level(perm) === 'request' ? h('div', { class: 'notice info' }, icon('inbox'), h('span', null, 'A manager will need to approve this before it takes effect.')) : null,
-  h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { for: catSel.id || (catSel.id = 'f-cat') }, 'Category'), catSel, kindHint), h('div', { class: 'field' }, h('label', null, 'Name'), name, nameHint)),
+  h('div', { class: 'grid2' }, h('div', { class: 'field' }, h('label', { for: catSel.id || (catSel.id = 'f-cat') }, 'Category'), catSel, kindHint), h('div', { class: 'field' }, h('label', { for: name.id || (name.id = 'f-name') }, 'Name'), name, nameHint)),
   stockPart, assetPart, customBox,
   field('Description / remarks', desc),
   openPart, assetLocPart,

@@ -76,7 +76,8 @@ export async function render(page) {
         const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': d.label },
           LEVELS.filter(([v]) => v !== 'request' || d.approvable).map(([v, l]) => h('button', {
             type: 'button', role: 'radio', 'aria-checked': cur === v ? 'true' : 'false', class: 'seg-btn ' + v + (cur === v ? ' on' : ''),
-            onclick: () => { if (v === 'none') delete perms[d.key]; else perms[d.key] = v; drawGrid(); },
+            'data-perm': d.key + ':' + v,
+            onclick: () => { if (v === 'none') delete perms[d.key]; else perms[d.key] = v; drawGrid(); grid.querySelector(`[data-perm="${d.key}:${v}"]`)?.focus(); },
           }, l)));
         grid.append(h('div', { class: 'perm-row' }, h('div', null, h('div', { class: 'strong' }, d.label), h('div', { class: 'muted small' }, d.help)), seg));
       }
@@ -158,7 +159,13 @@ export function showCredentials(b) {
     h('p', null, 'Send them these details:'),
     h('div', { class: 'creds mono' }, h('div', null, 'Address: ', location.origin), h('div', null, 'Username: ', b.username), h('div', null, 'Password: ', b.password)),
     h('p', { class: 'muted small' }, "They'll be asked to choose their own password the first time.")),
-  actions: [{ label: 'Copy', onClick: () => { navigator.clipboard?.writeText(`Stockroom: ${location.origin}\nUsername: ${b.username}\nPassword: ${b.password}`); toast('Copied.'); return false; } }, { label: 'Done', kind: 'primary', submit: true }] });
+  actions: [{ label: 'Copy', onClick: async () => {
+    try {
+      await navigator.clipboard.writeText(`Stockroom: ${location.origin}\nUsername: ${b.username}\nPassword: ${b.password}`);
+      toast('Copied.');
+    } catch { toast("Your browser didn't allow copying here. Select the details and copy them yourself.", 'error'); }
+    return false;
+  } }, { label: 'Done', kind: 'primary', submit: true }] });
 }
 
 export function setPassword(u) {

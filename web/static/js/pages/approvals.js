@@ -1,4 +1,4 @@
-import { h, clear, icon, timeAgo, fmtDate, toast, emptyState, badge, promptDialog } from '../ui.js';
+import { h, clear, icon, timeAgo, fmtDate, toast, emptyState, badge, promptDialog, once } from '../ui.js';
 import { api } from '../api.js';
 import { isFull, refreshMeta, P, L } from '../app.js';
 
@@ -49,6 +49,13 @@ export async function render(page, _p, query) {
         await load();
       } catch (e) { toast(e.message, 'error'); }
     };
+    // One answer per request: the other button waits too.
+    let busy = false;
+    const actOnce = (verb) => once(async () => {
+      if (busy) return;
+      busy = true;
+      try { await act(verb); } finally { busy = false; }
+    });
     return h('div', { class: 'card request' },
       h('div', { class: 'request-main' },
         h('div', { class: 'request-top' }, badge(ACTION[r.action] || r.action, 'blue'), badge(label, kind)),
@@ -58,8 +65,8 @@ export async function render(page, _p, query) {
         r.review_note ? h('div', { class: 'review-note' }, '“', r.review_note, '”') : null),
       r.status === 'pending' ? h('div', { class: 'btn-row' },
         owner ? [
-          h('button', { class: 'btn ghost danger-text', onclick: () => act('reject') }, 'Reject'),
-          h('button', { class: 'btn primary', onclick: () => act('approve') }, icon('check', 16), 'Approve')]
-          : h('button', { class: 'btn ghost', onclick: () => act('cancel') }, 'Cancel request')) : null);
+          h('button', { class: 'btn ghost danger-text', onclick: actOnce('reject') }, 'Reject'),
+          h('button', { class: 'btn primary', onclick: actOnce('approve') }, icon('check', 16), 'Approve')]
+          : h('button', { class: 'btn ghost', onclick: actOnce('cancel') }, 'Cancel request')) : null);
   }
 }

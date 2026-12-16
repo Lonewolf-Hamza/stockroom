@@ -8,14 +8,16 @@ export async function render(page) {
   const body = h('div');
   page.append(
     h('div', { class: 'page-head' },
-      h('div', null, h('h1', null, 'Import from Excel'), h('p', { class: 'muted' }, 'Bring in the workbook you use today. Nothing changes until you press Import.')),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => download(P('/import/template.xlsx')) }, icon('download'), 'Sample template'))),
+      h('div', null, h('h1', null, 'Import from Excel'), h('p', { class: 'muted' }, 'Bring in the workbook you use today. Nothing changes until you press Import.'))),
     body);
   stepUpload(body);
 }
 
+const steps = (now) => h('ol', { class: 'import-steps', 'aria-label': 'Steps' }, ['Upload', 'Check', 'Done'].map((l, i) =>
+  h('li', { class: i < now ? 'past' : '', 'aria-current': i === now ? 'step' : null }, h('span', null, String(i + 1)), l)));
+
 function stepUpload(body) {
-  clear(body);
+  clear(body).append(steps(0));
   const input = h('input', { type: 'file', accept: '.xlsx,.xlsm,.csv,.tsv,.txt,.xls', hidden: true, onchange: () => input.files[0] && preview(body, input.files[0]) });
   const drop = h('label', { class: 'dropzone', tabindex: 0, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') input.click(); } },
     icon('upload', 32), h('h3', null, 'Drop your Excel or CSV file here'), h('p', { class: 'muted' }, 'or click to choose a file (.xlsx or .csv)'), input);
@@ -34,7 +36,7 @@ function sampleCard() {
   const cols = ['Code', 'Name', 'Site', 'Location', 'Quantity', 'Unit', 'Cost'];
   const rows = [['GLV-M', 'Nitrile gloves, medium', 'Head Office', 'Store room', '120', 'box', '4.50'], ['BLT-10', 'Hex bolt M10 x 50', 'Head Office', 'Store room', '850', 'pcs', '0.12']];
   return h('div', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h2', null, 'How to arrange your sheet'),
+    h('div', { class: 'card-head wrap' }, h('h2', null, 'How to arrange your sheet'),
       h('button', { class: 'btn primary', onclick: () => download(P('/import/template.xlsx')) }, icon('download'), 'Download the sample template')),
     h('p', { class: 'muted' }, 'One sheet per category (its name becomes the category). Headings in the first row, then one item per row:'),
     h('div', { class: 'scroll-x' }, h('table', { class: 'table small sample' },
@@ -57,7 +59,7 @@ async function preview(body, file, headerRows = {}, keep = null) {
 }
 
 function stepSheets(body, file, p, headerRows, keep) {
-  clear(body);
+  clear(body).append(steps(1));
   const opts = [['', "Don't import"], ...p.fields.map((f) => [f.key, f.label + (f.asset ? ' (equipment)' : '')]), ['custom', 'Extra field (keep as a column)']];
   const existing = new Map(state.meta.categories.map((c) => [c.name.toLowerCase(), c]));
   const sheets = p.sheets.map((s) => {
@@ -164,7 +166,7 @@ function stepSheets(body, file, p, headerRows, keep) {
       }
       await refreshMeta();
       const r = res.result;
-      clear(body).append(h('div', { class: 'card center pad' },
+      clear(body).append(steps(2), h('div', { class: 'card center pad' },
         icon('check', 32), h('h2', null, 'Import finished'),
         h('p', null, `${r.created} new, ${r.updated} updated, ${r.skipped} skipped.`),
         r.categories || r.locations ? h('p', { class: 'muted' }, `Also created ${r.categories} categor${r.categories === 1 ? 'y' : 'ies'} and ${r.locations} location${r.locations === 1 ? '' : 's'}.`) : null,
