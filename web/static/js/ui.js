@@ -127,35 +127,85 @@ export function toast(msg, kind = 'ok') {
   let box = document.getElementById('toasts');
   if (!box) { box = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(box); }
   const t = h('div', { class: 'toast toast-' + kind }, icon(kind === 'error' ? 'alert' : kind === 'pending' ? 'clock' : 'check', 16), h('span', null, msg));
+  const hide = () => { t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+  // Errors stay longer, are read out at once, and can be dismissed.
+  if (kind === 'error') { t.setAttribute('role', 'alert'); t.append(h('button', { type: 'button', class: 'toast-x', 'aria-label': 'Dismiss', onclick: hide }, icon('x', 16))); }
   box.appendChild(t);
-  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, kind === 'error' ? 6000 : 3500);
+  setTimeout(hide, kind === 'error' ? 10000 : 3500);
 }
 
 // ---- Dialogs ----
 export function modal({ title, body, actions = [], wide = false, onClose }) {
   const prev = document.activeElement;
-  const close = (v) => { overlay.remove(); document.removeEventListener('keydown', onKey); prev?.focus?.(); onClose?.(v); };
-  const onKey = (e) => { if (e.key === 'Escape') close(null); };
+  let closed = false, busy = false, typed = false;
+  const onTop = () => [...document.querySelectorAll('.overlay')].at(-1) === overlay;
+  const close = (v) => {
+    if (closed) return;
+    closed = true;
+    const top = onTop();
+    open.delete(close);
+    leave(overlay);
+    document.removeEventListener('keydown', onKey);
+    if (top) prev?.focus?.();
+    onClose?.(v);
+  };
+  // Escape or a click outside: easy to do by accident, so ask first if they've typed something.
+  const dismiss = async () => {
+    if (busy) return;
+    if (!typed || await confirmDialog('Discard what you typed?', "It hasn't been saved.", { ok: 'Discard', danger: true })) close(null);
+  };
+  const onKey = (e) => {
+    if (!onTop()) return; // another dialog is open over this one
+    if (e.key === 'Escape' && !e.defaultPrevented) dismiss();
+    // Tab stays inside the dialog.
+    if (e.key !== 'Tab') return;
+    const all = [...form.querySelectorAll('a[href], button, input, select, textarea, summary')].filter((x) => !x.disabled && x.offsetParent);
+    const first = all[0], last = all.at(-1), now = document.activeElement;
+    if (!first) return;
+    if (!form.contains(now) || now === form || now === (e.shiftKey ? first : last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  };
+  // While one is being saved, pressing again does nothing.
+  const run = async (a, btn) => {
+    if (!a.onClick) return close(a.value);
+    if (busy) return;
+    busy = true;
+    btn.setAttribute('aria-busy', 'true');
+    try { const r = await a.onClick(); if (r !== false) close(r); }
+    finally { busy = false; btn.removeAttribute('aria-busy'); }
+  };
   const btns = actions.map((a) => h('button', {
     class: 'btn ' + (a.kind || ''), type: a.submit ? 'submit' : 'button',
-    onclick: a.submit ? null : async () => { const r = a.onClick ? await a.onClick() : a.value; if (r !== false) close(r); },
+    onclick: a.submit ? null : (e) => run(a, e.currentTarget),
   }, a.label));
-  const form = h('form', { class: 'modal' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onsubmit: async (e) => {
+  const form = h('form', { class: 'modal' + (wide ? ' wide' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1, oninput: (e) => { if (e.target.type !== 'search') typed = true; }, onsubmit: (e) => {
     e.preventDefault();
-    const a = actions.find((x) => x.submit);
-    if (!a) return;
-    const r = a.onClick ? await a.onClick() : a.value;
-    if (r !== false) close(r);
+    const i = actions.findIndex((x) => x.submit);
+    if (i >= 0) run(actions[i], btns[i]);
   } },
     h('div', { class: 'modal-head' }, h('h2', null, title), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => close(null) }, icon('x'))),
     h('div', { class: 'modal-body' }, body),
     actions.length ? h('div', { class: 'modal-foot' }, btns) : null,
   );
-  const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) close(null); } }, form);
+  const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) { e.preventDefault(); dismiss(); } } }, form);
   document.body.appendChild(overlay);
+  open.set(close, () => typed);
   document.addEventListener('keydown', onKey);
   setTimeout(() => (form.querySelector('[autofocus], input, select, textarea, .btn.primary') || form).focus(), 30);
   return { close, el: form };
+}
+
+// closeDialogs: the page under them is going away (the Back button), so they go too.
+const open = new Map();
+export function closeDialogs() { [...open.keys()].reverse().forEach((close) => close(null)); }
+// unsavedDialog: whether an open dialog has something typed in it.
+export function unsavedDialog() { return [...open.values()].some((typed) => typed()); }
+
+// leave: a closing dialog fades out. It stops counting as a dialog at once, so nothing waits for it.
+function leave(overlay) {
+  overlay.className = 'overlay-out';
+  overlay.inert = true;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) overlay.remove();
+  else setTimeout(() => overlay.remove(), 110);
 }
 
 export function confirmDialog(title, message, { ok = 'OK', danger = false } = {}) {
@@ -170,7 +220,7 @@ export function promptDialog(title, label, { ok = 'OK', placeholder = '', requir
     const input = h('textarea', { rows: 3, placeholder, autofocus: true });
     modal({ title, body: field(label, input), onClose: (v) => resolve(v),
       actions: [{ label: 'Cancel', value: null }, { label: ok, kind: 'primary', submit: true, onClick: () => {
-        if (required && !input.value.trim()) { input.focus(); return false; }
+        if (required && !input.value.trim()) { fieldError(input, 'Please fill this in.'); input.focus(); return false; }
         return input.value.trim();
       } }] });
   });
@@ -184,12 +234,51 @@ export function field(label, input, hint) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), input, hint ? h('div', { class: 'hint' }, hint) : null);
 }
 
+// fieldError: say what's wrong right under the field. It goes away as soon as they type. An empty message clears it.
+export function fieldError(input, msg) {
+  const box = input.closest('.field, .scope') || input.parentElement;
+  box.querySelector('.field-error')?.remove();
+  input.removeAttribute('aria-invalid');
+  if (!msg) return;
+  box.append(h('div', { class: 'field-error', role: 'alert' }, msg));
+  input.setAttribute('aria-invalid', 'true');
+  input.addEventListener('input', () => fieldError(input, ''), { once: true });
+}
+
+// samePasswords: compares as soon as the second one is filled in. Returns a check to run before saving.
+export function samePasswords(first, second) {
+  const ok = () => {
+    const same = first.value === second.value;
+    fieldError(second, same ? '' : "The two passwords don't match.");
+    return same;
+  };
+  [first, second].forEach((x) => x.addEventListener('change', () => { if (second.value) ok(); }));
+  return () => { if (ok()) return true; second.focus(); return false; };
+}
+
 export function select(options, value, attrs = {}) {
   return h('select', attrs, options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, l)));
 }
 
 export function emptyState(iconName, title, text, action) {
   return h('div', { class: 'empty' }, icon(iconName, 32), h('h3', null, title), text ? h('p', null, text) : null, action || null);
+}
+
+// focusSearch: ready to type straight away. Not on phones and tablets, where the keyboard would cover the list.
+export function focusSearch(input) {
+  if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => input.focus({ preventScroll: true }), 0);
+}
+
+// once: while the action is running, pressing the button again does nothing.
+export function once(fn) {
+  let busy = false;
+  return async (e) => {
+    if (busy) return;
+    const btn = e?.currentTarget;
+    busy = true;
+    btn?.setAttribute?.('aria-busy', 'true');
+    try { return await fn(e); } finally { busy = false; btn?.removeAttribute?.('aria-busy'); }
+  };
 }
 
 export function badge(text, kind = '') { return h('span', { class: 'badge ' + kind }, text); }

@@ -1,5 +1,5 @@
 // Sales invoices (stock goes out) and supplier bills (stock comes in), plus customers & suppliers.
-import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, toast, modal, emptyState, badge, confirmDialog, debounce } from '../ui.js';
+import { h, clear, icon, field, select, fmtQty, fmtMoney, fmtDate, toast, modal, emptyState, badge, confirmDialog, debounce, once } from '../ui.js';
 import { api } from '../api.js';
 import { state, can, level, go, actionResult, P, L, on } from '../app.js';
 
@@ -24,8 +24,8 @@ export async function renderList(page, _p, query) {
     const r = await api.get(P('/invoices?' + p));
     clear(tbody);
     unpaid.textContent = r.unpaid ? `${fmtMoney(r.unpaid)} unpaid` : '';
-    if (!r.invoices.length) tbody.append(h('tr', null, h('td', { colspan: 6 }, emptyState('receipt', `No ${K.one}s yet`,
-      kind === 'sale' ? 'A sales invoice takes the items out of stock when you issue it.' : 'A supplier bill adds the items to stock and updates their cost when you record it.'))));
+    if (!r.invoices.length) tbody.append(h('tr', null, h('td', { colspan: 6 }, emptyState('receipt', f.q || f.status ? 'Nothing matches' : `No ${K.one}s yet`,
+      f.q || f.status ? 'Try a different search or status.' : kind === 'sale' ? 'A sales invoice takes the items out of stock when you issue it.' : 'A supplier bill adds the items to stock and updates their cost when you record it.'))));
     r.invoices.forEach((v) => tbody.append(h('tr', { class: 'clickable', onclick: () => go(L(`/invoices/${v.id}`)) },
       h('td', null, h('a', { href: L(`/invoices/${v.id}`), 'data-link': true, class: 'strong mono' }, v.number || 'Draft')),
       h('td', null, v.contact?.name || h('span', { class: 'muted' }, '–'), v.reference ? h('div', { class: 'muted small' }, v.reference) : null),
@@ -74,6 +74,7 @@ export async function renderForm(page, { id }, query) {
   const discount = h('input', { type: 'number', min: 0, step: 'any', value: inv.discount || '', placeholder: '0' });
   const tax = h('input', { type: 'number', min: 0, max: 100, step: 'any', value: inv.tax_rate || '', placeholder: '0' });
   const totalsBox = h('div', { class: 'totals' });
+  const footTotal = h('div', { class: 'foot-total' });
   const linesBody = h('tbody');
   const lines = [];
 
@@ -82,7 +83,7 @@ export async function renderForm(page, { id }, query) {
     const desc = h('input', { value: l.description, placeholder: 'Description, or pick an item', 'aria-label': 'Description', oninput: () => { line.description = desc.value; } });
     const qty = h('input', { type: 'number', min: 0, step: 'any', value: l.qty, class: 'num', 'aria-label': 'Quantity', oninput: () => { line.qty = Number(qty.value); calc(); } });
     const price = h('input', { type: 'number', min: 0, step: 'any', value: l.unit_price || '', placeholder: '0', class: 'num', 'aria-label': 'Unit price', oninput: () => { line.unit_price = Number(price.value); calc(); } });
-    const amount = h('td', { class: 'num mono' });
+    const amount = h('td', { class: 'num mono', 'data-label': 'Amount' });
     const itemTag = h('div', { class: 'muted small' });
     const setTag = () => { itemTag.textContent = line.item_id ? '↳ stock item' + (l.item_sku || line.sku ? ' ' + (l.item_sku || line.sku) : '') : ''; };
     setTag();
@@ -95,7 +96,7 @@ export async function renderForm(page, { id }, query) {
     }) }, icon('box', 16));
     const tr = h('tr', null,
       h('td', null, h('div', { class: 'line-desc' }, desc, pickBtn), itemTag),
-      h('td', { class: 'w-qty' }, qty), h('td', { class: 'w-price' }, price), amount,
+      h('td', { class: 'w-qty', 'data-label': 'Qty' }, qty), h('td', { class: 'w-price', 'data-label': 'Unit price' }, price), amount,
       h('td', null, h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove line', onclick: () => { tr.remove(); lines.splice(lines.indexOf(line), 1); calc(); } }, icon('x', 16))));
     line._amount = amount;
     lines.push(line);
@@ -110,11 +111,17 @@ export async function renderForm(page, { id }, query) {
     clear(totalsBox).append(...[
       row('Subtotal', fmtMoney(sub)), Number(discount.value) ? row('Discount', '−' + fmtMoney(Number(discount.value))) : null,
       Number(tax.value) ? row(`Tax ${tax.value}%`, fmtMoney(t)) : null, row('Total', fmtMoney(taxable + t), 'grand')].filter(Boolean));
+    clear(footTotal).append('Total ', h('b', null, fmtMoney(taxable + t)));
   }
   [discount, tax].forEach((x) => x.addEventListener('input', calc));
   (inv.lines.length ? inv.lines : [undefined]).forEach((l) => addLine(l));
 
-  async function save(issue) {
+  // Shared by both buttons, so only one save runs at a time.
+  let saving = false;
+  async function save(issue, btn) {
+    if (saving) return;
+    saving = true;
+    btn?.setAttribute('aria-busy', 'true');
     const body = { kind: inv.kind, contact_id: contactSel.value ? Number(contactSel.value) : null, date: date.value, due_date: due.value,
       location_id: on('locations') && locSel.value ? Number(locSel.value) : null, reference: ref.value, notes: notes.value,
       discount: Number(discount.value || 0), tax_rate: Number(tax.value || 0),
@@ -128,14 +135,15 @@ export async function renderForm(page, { id }, query) {
       } else toast('Draft saved.');
       go(L(`/invoices/${vid}`), { replace: true });
     } catch (e) { toast(e.message, 'error'); }
+    finally { saving = false; btn?.removeAttribute('aria-busy'); }
   }
 
   page.append(
     h('a', { class: 'back', href: editing ? L(`/invoices/${id}`) : L('/invoices?kind=' + inv.kind), 'data-link': true }, '← ' + K.title),
     h('div', { class: 'page-head' }, h('h1', null, (editing ? 'Edit draft ' : 'New ') + K.one)),
-    h('form', { class: 'card form', onsubmit: (e) => { e.preventDefault(); save(false); } },
+    h('form', { class: 'card form', onsubmit: (e) => { e.preventDefault(); save(false, e.currentTarget.querySelector('.form-foot [type=submit]')); } },
       h('div', { class: 'grid3' },
-        h('div', { class: 'field' }, h('label', null, K.who), contactSel, addContact),
+        h('div', { class: 'field' }, h('label', { for: contactSel.id = 'f-contact' }, K.who), contactSel, addContact),
         field('Date', date), field('Due date', due, 'Optional')),
       h('div', { class: 'grid3' }, on('locations') ? field(K.loc, locSel, 'Used for lines that are stock items.') : null, field('Reference', ref)),
       h('table', { class: 'table lines' },
@@ -148,10 +156,10 @@ export async function renderForm(page, { id }, query) {
       h('div', { class: 'notice info' }, icon('inbox'), h('span', null, inv.kind === 'sale'
         ? 'Saving keeps it as a draft. Stock only leaves when you issue the invoice.'
         : 'Saving keeps it as a draft. Stock is only added when you record the bill.')),
-      h('div', { class: 'form-foot' },
+      h('div', { class: 'form-foot' }, footTotal,
         h('a', { class: 'btn ghost', href: editing ? L(`/invoices/${id}`) : L('/invoices?kind=' + inv.kind), 'data-link': true }, 'Cancel'),
         h('button', { class: 'btn', type: 'submit' }, 'Save draft'),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => save(true) }, inv.kind === 'sale' ? 'Save & issue' : 'Save & record'))));
+        h('button', { class: 'btn primary', type: 'button', onclick: (e) => save(true, e.currentTarget) }, inv.kind === 'sale' ? 'Save & issue' : 'Save & record'))));
 }
 
 function row(label, value, cls = '') { return h('div', { class: 'total-row ' + cls }, h('span', null, label), h('span', { class: 'mono' }, value)); }
@@ -180,15 +188,15 @@ export async function renderView(page, { id }) {
   const btns = [h('a', { class: 'btn', href: L(`/invoices/${id}/print`), target: '_blank', rel: 'noopener' }, icon('print'), 'Print / PDF')];
   if (canDo && v.status === 'draft') {
     btns.push(h('a', { class: 'btn', href: L(`/invoices/${id}/edit`), 'data-link': true }, icon('edit'), 'Edit'),
+      h('button', { class: 'btn primary', onclick: once(() => act(() => api.post(P(`/invoices/${id}/issue`)), v.kind === 'sale' ? 'Invoice issued.' : 'Bill recorded.')) }, icon('check'), v.kind === 'sale' ? 'Issue invoice' : 'Record bill'),
       h('button', { class: 'btn ghost danger-text', onclick: async () => {
         if (await confirmDialog('Delete this draft?', 'It has not been issued, so no stock is affected.', { ok: 'Delete', danger: true })) {
           try { await api.del(P(`/invoices/${id}`)); toast('Draft deleted.'); go(L('/invoices?kind=' + v.kind)); } catch (e) { toast(e.message, 'error'); }
         }
-      } }, icon('trash'), 'Delete'),
-      h('button', { class: 'btn primary', onclick: () => act(() => api.post(P(`/invoices/${id}/issue`)), v.kind === 'sale' ? 'Invoice issued.' : 'Bill recorded.') }, icon('check'), v.kind === 'sale' ? 'Issue invoice' : 'Record bill'));
+      } }, icon('trash'), 'Delete'));
   }
   if (can(K.perm) && (v.status === 'issued' || v.status === 'paid')) {
-    btns.push(h('button', { class: 'btn', onclick: () => act(() => api.post(P(`/invoices/${id}/paid`), { paid: v.status !== 'paid' }), v.status === 'paid' ? 'Marked unpaid.' : 'Marked paid.') },
+    btns.push(h('button', { class: 'btn', onclick: once(() => act(() => api.post(P(`/invoices/${id}/paid`), { paid: v.status !== 'paid' }), v.status === 'paid' ? 'Marked unpaid.' : 'Marked paid.')) },
       v.status === 'paid' ? 'Mark unpaid' : 'Mark paid'));
   }
   if (canDo && (v.status === 'issued' || v.status === 'paid')) {
@@ -285,7 +293,8 @@ export async function renderContacts(page) {
     h('a', { class: 'back', href: L('/invoices'), 'data-link': true }, '← Invoices & bills'),
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Customers & suppliers')),
       canEdit ? h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => contactDialog(null, 'customer', redraw) }, icon('plus'), 'Add')) : null),
-    contacts.length === 0 ? emptyState('users', 'No customers or suppliers yet', 'Add them here, or while making an invoice.') :
+    contacts.length === 0 ? emptyState('users', 'No customers or suppliers yet', 'Add them here, or while making an invoice.',
+      canEdit ? h('button', { class: 'btn', onclick: () => contactDialog(null, 'customer', redraw) }, icon('plus'), 'Add a customer or supplier') : null) :
       h('div', { class: 'card flush' }, h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Type'), h('th', { class: 'hide-sm' }, 'Phone'), h('th', { class: 'hide-sm' }, 'Email'), h('th'))),
         h('tbody', null, contacts.map((c) => h('tr', null,

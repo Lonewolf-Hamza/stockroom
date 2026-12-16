@@ -1,4 +1,4 @@
-import { h, clear, icon, timeAgo, fmtDate, toast, emptyState, badge, promptDialog } from '../ui.js';
+import { h, clear, icon, timeAgo, fmtDate, toast, emptyState, badge, promptDialog, once } from '../ui.js';
 import { api } from '../api.js';
 import { isFull, refreshMeta, P, L } from '../app.js';
 
@@ -36,7 +36,7 @@ export async function render(page, _p, query) {
 
   function card(r) {
     const [label, kind] = STATUS[r.status] || [r.status, 'gray'];
-    const act = async (verb) => {
+    const act = async (verb, el) => {
       let note = '';
       if (verb === 'reject') {
         note = await promptDialog('Reject this request?', 'Reason (optional, shown to ' + r.user_name + ')', { ok: 'Reject' });
@@ -45,10 +45,18 @@ export async function render(page, _p, query) {
       try {
         await api.post(P(`/requests/${r.id}/${verb}`), { note });
         toast(verb === 'approve' ? 'Approved. The change has been made.' : verb === 'reject' ? 'Rejected.' : 'Request cancelled.');
+        el?.classList.add('leaving'); // fades while the list reloads
         await refreshMeta();
         await load();
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { el?.classList.remove('leaving'); toast(e.message, 'error'); }
     };
+    // One answer per request: the other button waits too.
+    let busy = false;
+    const actOnce = (verb) => once(async (e) => {
+      if (busy) return;
+      busy = true;
+      try { await act(verb, e.currentTarget.closest('.request')); } finally { busy = false; }
+    });
     return h('div', { class: 'card request' },
       h('div', { class: 'request-main' },
         h('div', { class: 'request-top' }, badge(ACTION[r.action] || r.action, 'blue'), badge(label, kind)),
@@ -58,8 +66,8 @@ export async function render(page, _p, query) {
         r.review_note ? h('div', { class: 'review-note' }, '“', r.review_note, '”') : null),
       r.status === 'pending' ? h('div', { class: 'btn-row' },
         owner ? [
-          h('button', { class: 'btn ghost danger-text', onclick: () => act('reject') }, 'Reject'),
-          h('button', { class: 'btn primary', onclick: () => act('approve') }, icon('check', 16), 'Approve')]
-          : h('button', { class: 'btn ghost', onclick: () => act('cancel') }, 'Cancel request')) : null);
+          h('button', { class: 'btn ghost danger-text', onclick: actOnce('reject') }, 'Reject'),
+          h('button', { class: 'btn primary', onclick: actOnce('approve') }, icon('check', 16), 'Approve')]
+          : h('button', { class: 'btn ghost', onclick: actOnce('cancel') }, 'Cancel request')) : null);
   }
 }

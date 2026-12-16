@@ -1,4 +1,4 @@
-import { h, clear, icon, field } from '../ui.js';
+import { h, clear, icon, field, samePasswords } from '../ui.js';
 import { api } from '../api.js';
 import { enterApp, state } from '../app.js';
 
@@ -54,11 +54,12 @@ function renderAnswers(root, status, username, questions, back) {
   const answers = questions.map(() => h('input', { required: true, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }));
   const pass = h('input', { type: 'password', required: true, minlength: 8, autocomplete: 'new-password' });
   const pass2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
+  const match = samePasswords(pass, pass2);
   const err = errorBox();
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Set new password and sign in');
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    if (pass.value !== pass2.value) return showErr(err, "The two passwords don't match.");
+    if (!match()) return;
     btn.disabled = true;
     try {
       await api.post('/api/recover', { username, answers: answers.map((a) => a.value), password: pass.value });
@@ -87,11 +88,12 @@ export function renderSetup(root, token, status) {
   const pass = h('input', { type: 'password', required: true, minlength: 8, autocomplete: 'new-password' });
   const pass2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
   const currency = h('input', { value: guessCurrency(), maxlength: 3, style: 'text-transform:uppercase' });
+  const match = samePasswords(pass, pass2);
   const err = errorBox();
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Create Admin account');
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    if (pass.value !== pass2.value) return showErr(err, "The two passwords don't match.");
+    if (!match()) return;
     btn.disabled = true;
     try {
       await api.post('/api/setup', { token, company: company.value, name: name.value, username: user.value, password: pass.value, currency: currency.value });
@@ -120,11 +122,12 @@ export function renderForcePassword(root) {
   const cur = h('input', { type: 'password', required: true, autocomplete: 'current-password', autofocus: true });
   const pass = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
   const pass2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
+  const match = samePasswords(pass, pass2);
   const err = errorBox();
   const btn = h('button', { class: 'btn primary block', type: 'submit' }, 'Save new password');
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    if (pass.value !== pass2.value) return showErr(err, "The two passwords don't match.");
+    if (!match()) return;
     btn.disabled = true;
     try {
       await api.post('/api/me/password', { current: cur.value, new: pass.value });

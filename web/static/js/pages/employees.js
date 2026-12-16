@@ -1,9 +1,9 @@
 // Employees: people who have the company's equipment but don't sign in to Stockroom.
-import { h, clear, icon, field, toast, modal, emptyState, debounce, confirmDialog } from '../ui.js';
+import { h, clear, icon, field, toast, modal, emptyState, debounce, confirmDialog, focusSearch } from '../ui.js';
 import { api } from '../api.js';
 import { can, isFull, seesHolders, go, P, L } from '../app.js';
 
-export async function render(page, _p, query) {
+export async function render(page, _p, query, place) {
   if (!seesHolders()) throw new Error("You don't have access to who has the equipment.");
   const manage = isFull() || can('assets.assign');
   const showGone = query.get('removed') === '1';
@@ -19,8 +19,9 @@ export async function render(page, _p, query) {
       || (qd.length >= 4 && (e.phone || '').replace(/\D/g, '').includes(qd)));
     clear(tbody);
     if (!list.length) tbody.append(h('tr', null, h('td', { colspan: 6 }, emptyState('badge', q ? 'Nobody matches' : showGone ? 'No removed employees' : 'No employees yet',
-      q ? 'Try a different search.' : showGone ? null : 'Add them here, or while giving someone a laptop or phone (Assign on the asset\'s page).'))));
-    list.forEach((e) => tbody.append(h('tr', { class: 'clickable', onclick: (ev) => { if (!ev.target.closest('a,button')) see(e); } },
+      q ? 'Try a different search.' : showGone ? null : 'Add them here, or while giving someone a laptop or phone (Assign on the asset\'s page).',
+      !q && !showGone && manage ? h('button', { class: 'btn', onclick: () => edit(null) }, icon('plus'), 'Add employee') : null))));
+    list.forEach((e) => tbody.append(h('tr', { class: 'clickable', onclick: (ev) => { if (!ev.target.closest('a,button')) see(e, ev.currentTarget); } },
       h('td', null, h('div', { class: 'strong' }, e.name), e.code ? h('div', { class: 'muted small mono' }, e.code) : null),
       h('td', { class: 'hide-sm' }, e.department || h('span', { class: 'muted' }, '–')),
       h('td', { class: 'hide-md small' }, e.phone || h('span', { class: 'muted' }, '–')),
@@ -30,8 +31,15 @@ export async function render(page, _p, query) {
   };
   search.addEventListener('input', debounce(draw, 100));
 
-  async function see(e) {
-    const r = await api.get(P(`/items?kind=asset&limit=200&employee=${e.id}`));
+  let opening = false;
+  async function see(e, row) {
+    if (opening) return;
+    opening = true;
+    row?.classList.add('opening'); // shows the tap worked while their equipment loads
+    let r;
+    try { r = await api.get(P(`/items?kind=asset&limit=200&employee=${e.id}`)); }
+    catch (ex) { toast(ex.message, 'error'); return; }
+    finally { opening = false; row?.classList.remove('opening'); }
     const m = modal({ title: e.name, wide: true,
       body: h('div', null,
         h('dl', { class: 'details' },
@@ -93,7 +101,7 @@ export async function render(page, _p, query) {
       h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', { class: 'hide-sm' }, 'Department'), h('th', { class: 'hide-md' }, 'Phone'), h('th', { class: 'hide-md' }, 'Email'), h('th', { class: 'num' }, 'Has'), h('th'))),
       tbody))));
   draw();
-  setTimeout(() => search.focus(), 0);
+  if (!place) focusSearch(search);
 }
 
 const holdingsLink = (e) => L(`/items?employee=${e.id}&name=${encodeURIComponent(e.name)}`);

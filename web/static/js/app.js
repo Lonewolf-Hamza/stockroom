@@ -1,4 +1,4 @@
-import { h, clear, icon, setCurrency, spinner, toast } from './ui.js';
+import { h, clear, icon, setCurrency, spinner, toast, closeDialogs, unsavedDialog, confirmDialog } from './ui.js';
 import { api, setUnauthorizedHandler } from './api.js';
 import * as auth from './pages/auth.js';
 import * as dashboard from './pages/dashboard.js';
@@ -119,13 +119,20 @@ function match(routes, path) {
 const history_ = window.history;
 export function go(path, { replace = false } = {}) {
   if (replace) history_.replaceState(null, '', path);
-  else history_.pushState(null, '', path);
+  else {
+    places_.set(location.href, { y: window.scrollY, rows: document.querySelectorAll('#main tr.clickable').length });
+    history_.pushState(null, '', path);
+  }
   route();
 }
+// Where they were on each page they left, so Back returns to the same spot in a long list.
+const places_ = new Map();
 
-let main, shellFor, renderSeq = 0;
+let main, shellFor, renderSeq = 0, shown;
 
-async function route() {
+// place: set when coming back with the Back button.
+async function route(place) {
+  shown = location.href;
   const path = location.pathname.replace(/\/+$/, '') || '/';
   const query = new URLSearchParams(location.search);
   if (path === '/android') { main = null; return phone.renderLanding(document.getElementById('app')); }
@@ -175,9 +182,11 @@ async function route() {
   // Pages pass optional parts as null or arrays; skip the empties instead of printing them.
   page.append = (...kids) => { for (const k of kids.flat(Infinity)) if (k != null && k !== false) Element.prototype.append.call(page, k); };
   try {
-    await fn(page, params, query);
+    await fn(page, params, query, place);
     if (seq !== renderSeq) return;
     clear(main).appendChild(page);
+    page.querySelectorAll('.tab.active').forEach((t) => t.setAttribute('aria-current', 'page'));
+    if (place) window.scrollTo(0, place.y);
   } catch (e) {
     if (seq !== renderSeq || e.status === 401) return;
     clear(main).appendChild(h('div', { class: 'page' }, h('div', { class: 'notice error' }, icon('alert'), h('span', null, e.message))));
@@ -246,12 +255,13 @@ function buildShell(pid) {
   const switcherMenu = h('div', { class: 'switch-menu', hidden: true },
     state.projects.map((p) => h('a', { href: `/p/${p.id}`, 'data-link': true, class: 'switch-item' + (p.id === pid ? ' on' : '') }, logoEl(p, 22), h('span', null, p.name))),
     h('a', { href: '/', 'data-link': true, class: 'switch-item all' }, icon('grid', 16), h('span', null, isAdmin() ? 'All projects & admin' : 'All my projects')));
-  const switcher = h('button', { class: 'brand switch', type: 'button', 'aria-haspopup': 'true', onclick: (e) => { e.stopPropagation(); switcherMenu.hidden = !switcherMenu.hidden; } },
+  const openSwitcher = (open) => { switcherMenu.hidden = !open; switcher.setAttribute('aria-expanded', String(open)); };
+  const switcher = h('button', { class: 'brand switch', type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); openSwitcher(switcherMenu.hidden); } },
     pid ? logoEl(state.project) : h('div', { class: 'logo' }, icon('box', 20)),
     h('div', { class: 'brand-text' }, h('div', { class: 'brand-name' }, pid ? state.project.name : 'Stockroom'),
       h('div', { class: 'brand-co' }, pid ? roleLabel() : (isAdmin() ? 'Admin' : 'Your projects'))),
     icon('chevron', 16));
-  document.addEventListener('click', () => { switcherMenu.hidden = true; });
+  document.addEventListener('click', () => openSwitcher(false));
 
   // Search from anywhere: names, codes, serials, categories, and who has it (name, employee ID, phone, email).
   const findBox = h('input', { type: 'search', placeholder: 'Search everything…', 'aria-label': 'Search everything', enterkeyhint: 'search' });
@@ -266,7 +276,9 @@ function buildShell(pid) {
     };
   }
 
-  const sidebar = h('nav', { class: 'sidebar', 'aria-label': 'Main' },
+  const sidebar = h('nav', { class: 'sidebar', 'aria-label': 'Main', onkeydown: (e) => {
+    if (e.key === 'Escape' && !switcherMenu.hidden) { openSwitcher(false); switcher.focus(); }
+  } },
     h('div', { class: 'switch-wrap' }, switcher, switcherMenu),
     finder,
     h('div', { class: 'nav' }, links,
@@ -298,7 +310,7 @@ function highlightNav(path) {
     const hit = path === href || (href !== '/' && !/^\/p\/\d+$/.test(href) && path.startsWith(href + '/'));
     if (hit && (!best || href.length > best.getAttribute('href').length)) best = a;
   }
-  links.forEach((a) => a.classList.toggle('active', a === best));
+  links.forEach((a) => { a.classList.toggle('active', a === best); if (a === best) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
 
 export function updatePendingBadge() {
@@ -363,7 +375,22 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   go(a.getAttribute('href'));
 });
-window.addEventListener('popstate', route);
+let asking = false;
+window.addEventListener('popstate', async () => {
+  // Back with something typed in a dialog: stay on the page and ask first.
+  if (asking || unsavedDialog()) {
+    history_.pushState(null, '', shown);
+    if (asking) return;
+    asking = true;
+    const discard = await confirmDialog('Discard what you typed?', "It hasn't been saved.", { ok: 'Discard', danger: true });
+    asking = false;
+    if (!discard) return;
+    closeDialogs();
+    return history_.back();
+  }
+  closeDialogs();
+  route(places_.get(location.href));
+});
 setUnauthorizedHandler(() => {
   if (state.me) { state.me = null; main = null; toast('Your session ended. Please sign in again.', 'error'); go('/login', { replace: true }); }
 });

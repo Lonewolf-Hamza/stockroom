@@ -1,6 +1,25 @@
-import { h, icon, field, toast, confirmDialog } from '../ui.js';
+import { h, icon, field, samePasswords, toast, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
 import { state, isFull, isAdmin, reloadProject, refreshProjects, bumpLogo, logoEl, go, P, L, KINDS, KIND_HELP } from '../app.js';
+
+// Each card saves on its own, and the page is drawn again after. What was typed in the other cards is put back.
+const inputsOf = (page) => [...page.querySelectorAll('form input:not([type=file]), form textarea')];
+const valueOf = (x) => (x.type === 'checkbox' ? x.checked : x.value);
+let drawn = [], kept = null;
+function redraw(page) {
+  const now = inputsOf(page).map(valueOf);
+  kept = { pid: state.pid, edits: now.map((v, i) => (v === drawn[i] ? null : v)) };
+  go(L('/settings'), { replace: true });
+}
+function putBack(page) {
+  const inputs = inputsOf(page);
+  drawn = inputs.map(valueOf);
+  if (kept?.pid === state.pid) inputs.forEach((x, i) => {
+    const v = kept.edits[i];
+    if (v != null) x[x.type === 'checkbox' ? 'checked' : 'value'] = v;
+  });
+  kept = null;
+}
 
 // Project settings: name, logo, invoice details. For the project's manager and the Admin.
 export async function render(page) {
@@ -29,10 +48,10 @@ export async function render(page) {
             const f = e.target.files[0];
             if (!f) return;
             const fd = new FormData(); fd.append('logo', f);
-            try { await api.upload(P('/logo'), fd); bumpLogo(); await reloadProject(); toast('Logo updated.'); go(L('/settings'), { replace: true }); } catch (ex) { toast(ex.message, 'error'); }
+            try { await api.upload(P('/logo'), fd); bumpLogo(); await reloadProject(); toast('Logo updated.'); redraw(page); } catch (ex) { toast(ex.message, 'error'); }
           } })),
         state.project.has_logo ? h('button', { class: 'btn ghost small', onclick: async () => {
-          try { await api.del(P('/logo')); bumpLogo(); await reloadProject(); toast('Logo removed.'); go(L('/settings'), { replace: true }); } catch (ex) { toast(ex.message, 'error'); }
+          try { await api.del(P('/logo')); bumpLogo(); await reloadProject(); toast('Logo removed.'); redraw(page); } catch (ex) { toast(ex.message, 'error'); }
         } }, 'Remove') : null,
         h('div', { class: 'hint' }, 'PNG or JPG under 1 MB. Shown in the menu and on invoices.')));
   };
@@ -41,7 +60,7 @@ export async function render(page) {
   page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Project settings'), h('p', { class: 'muted' }, p.name))));
   page.append(h('form', { class: 'card form', onsubmit: async (e) => {
     e.preventDefault();
-    try { await save(); await reloadProject(); await refreshProjects(); toast('Settings saved.'); go(L('/settings'), { replace: true }); } catch (ex) { toast(ex.message, 'error'); }
+    try { await save(); await reloadProject(); await refreshProjects(); toast('Settings saved.'); redraw(page); } catch (ex) { toast(ex.message, 'error'); }
   } },
   h('h2', null, 'Project'),
   logoBox,
@@ -53,7 +72,7 @@ export async function render(page) {
   field('Note at the bottom of invoices', footer),
   h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save'))));
 
-  page.append(featuresCard(save, p), kindsCard(save, p));
+  page.append(featuresCard(page, save, p), kindsCard(page, save, p));
 
   if (isAdmin()) {
     page.append(h('div', { class: 'card danger-zone' },
@@ -64,10 +83,11 @@ export async function render(page) {
         try { await save({ archived: !p.archived }); await refreshProjects(); toast(p.archived ? 'Project restored.' : 'Project archived.'); go('/projects'); } catch (ex) { toast(ex.message, 'error'); }
       } }, p.archived ? 'Restore project' : 'Archive project')));
   }
+  putBack(page);
 }
 
 // Features: switch off what this project doesn't use. It disappears for everyone in the project.
-function featuresCard(save, p) {
+function featuresCard(page, save, p) {
   const defs = state.projectFeatures || [];
   const boxes = defs.map((f) => ({ key: f.key, box: h('input', { type: 'checkbox', checked: !p.features_off.includes(f.key) }), f }));
   return h('form', { class: 'card form', onsubmit: async (e) => {
@@ -77,17 +97,17 @@ function featuresCard(save, p) {
       await save({ features_off: off });
       await reloadProject();
       toast('Features saved.');
-      go(L('/settings'), { replace: true });
+      redraw(page);
     } catch (ex) { toast(ex.message, 'error'); }
   } },
   h('h2', null, 'Features'),
   h('p', { class: 'muted' }, 'Untick what this project doesn\'t use. It disappears from the menu for everyone in the project, you included. Nothing is deleted: tick it again to bring it all back.'),
   boxes.map(({ box, f }) => h('label', { class: 'check feature' }, box, h('span', null, h('span', { class: 'strong' }, f.label), h('span', { class: 'muted small block' }, f.help)))),
-  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save features')));
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn', type: 'submit' }, 'Save features')));
 }
 
 // Kinds of item: the project's own names for assets, stock and accessories.
-function kindsCard(save, p) {
+function kindsCard(page, save, p) {
   const inputs = KINDS.map((k) => h('input', { value: p.kind_labels[k], maxlength: 30, required: true, 'aria-label': 'Name for ' + k }));
   return h('form', { class: 'card form', onsubmit: async (e) => {
     e.preventDefault();
@@ -97,13 +117,13 @@ function kindsCard(save, p) {
       await save({ kind_labels: labels });
       await reloadProject();
       toast('Names saved.');
-      go(L('/settings'), { replace: true });
+      redraw(page);
     } catch (ex) { toast(ex.message, 'error'); }
   } },
   h('h2', null, 'Kinds of item'),
   h('p', { class: 'muted' }, 'Every category is one of three kinds. Call them what your team calls them.'),
   h('div', { class: 'grid3' }, KINDS.map((k, i) => field(defaultKind(k), inputs[i], KIND_HELP[k]))),
-  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save names')));
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn', type: 'submit' }, 'Save names')));
 }
 
 function defaultKind(k) {
@@ -115,10 +135,11 @@ export async function renderAccount(page) {
   const cur = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   const pw = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
   const pw2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
+  const match = samePasswords(pw, pw2);
   page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'My account'), h('p', { class: 'muted' }, state.me.name + ' · ' + state.me.username))));
   page.append(h('form', { class: 'card form', onsubmit: async (e) => {
     e.preventDefault();
-    if (pw.value !== pw2.value) return toast("The two new passwords don't match.", 'error');
+    if (!match()) return;
     try {
       await api.post('/api/me/password', { current: cur.value, new: pw.value });
       e.target.reset();

@@ -1,5 +1,5 @@
 // The home screen (pick a project) and the Admin's pages: projects, people, the activity log across everything.
-import { h, clear, icon, field, select, fmtDate, fmtQty, timeAgo, toast, modal, emptyState, badge } from '../ui.js';
+import { h, clear, icon, field, select, fmtDate, fmtQty, timeAgo, toast, modal, emptyState, badge, confirmDialog } from '../ui.js';
 import { api, download } from '../api.js';
 import { state, isAdmin, logoEl, refreshProjects, go } from '../app.js';
 import { showCredentials, setPassword, suggestPassword } from './team.js';
@@ -39,7 +39,7 @@ export async function renderProjects(page) {
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Projects'), h('p', { class: 'muted' }, 'Each project is its own inventory. You can open all of them; others only see the ones they are added to.')),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: create }, icon('plus'), 'New project'))),
-    active.length ? h('div', { class: 'tiles' }, active.map(tile)) : emptyState('grid', 'No projects yet', null),
+    active.length ? h('div', { class: 'tiles' }, active.map(tile)) : emptyState('grid', 'No projects yet', 'A project is one inventory: its own items, places and team.', h('button', { class: 'btn', onclick: create }, icon('plus'), 'New project')),
     archived.length ? [h('h2', { class: 'section-title' }, 'Archived'), h('div', { class: 'tiles' }, archived.map(tile))] : null);
 }
 
@@ -60,6 +60,7 @@ export async function renderPeople(page) {
     } }] });
   }
   async function toggle(u) {
+    if (u.active && !(await confirmDialog(`Switch off ${u.name}?`, `${u.name} won't be able to sign in until you switch them back on. Nothing is deleted.`, { ok: 'Switch off', danger: true }))) return;
     try { await api.put(`/api/users/${u.id}`, { active: !u.active }); toast(u.active ? `${u.name} can no longer sign in.` : `${u.name} can sign in again.`); await redraw(); }
     catch (e) { toast(e.message, 'error'); }
   }

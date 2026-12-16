@@ -1,5 +1,5 @@
 // Team & access for one project. The project manager and the Admin decide who can do and see what.
-import { h, clear, icon, field, toast, modal, timeAgo, badge, confirmDialog } from '../ui.js';
+import { h, clear, icon, field, toast, modal, fieldError, timeAgo, badge, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
 import { state, isFull, isAdmin, P, on } from '../app.js';
 
@@ -76,7 +76,8 @@ export async function render(page) {
         const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': d.label },
           LEVELS.filter(([v]) => v !== 'request' || d.approvable).map(([v, l]) => h('button', {
             type: 'button', role: 'radio', 'aria-checked': cur === v ? 'true' : 'false', class: 'seg-btn ' + v + (cur === v ? ' on' : ''),
-            onclick: () => { if (v === 'none') delete perms[d.key]; else perms[d.key] = v; drawGrid(); },
+            'data-perm': d.key + ':' + v,
+            onclick: () => { if (v === 'none') delete perms[d.key]; else perms[d.key] = v; drawGrid(); grid.querySelector(`[data-perm="${d.key}:${v}"]`)?.focus(); },
           }, l)));
         grid.append(h('div', { class: 'perm-row' }, h('div', null, h('div', { class: 'strong' }, d.label), h('div', { class: 'muted small' }, d.help)), seg));
       }
@@ -93,7 +94,7 @@ export async function render(page) {
       const cs = checks(items, chosen);
       const box = h('div', { class: 'loc-checks', hidden: !some.checked }, cs.map((x) => x[1]));
       [all, some].forEach((r) => r.addEventListener('change', () => { box.hidden = !some.checked; }));
-      return { el: h('div', null, h('label', { class: 'check' }, all, ` All ${label}`), h('label', { class: 'check' }, some, ' Only these:'), box),
+      return { el: h('div', { class: 'scope', onchange: () => fieldError(some, '') }, h('label', { class: 'check' }, all, ` All ${label}`), h('label', { class: 'check' }, some, ' Only these:'), box),
         get: () => (some.checked ? cs.filter(([c]) => c.checked).map(([c]) => Number(c.value)) : []), some };
     };
     const locScope = scope('sites and departments', locs, m?.locations || []);
@@ -115,7 +116,8 @@ export async function render(page) {
 
     const active = h('input', { type: 'checkbox', checked: m ? m.active : true });
     modal({ title: isNew ? 'Add a person to ' + state.project.name : `${m.name}`, wide: true,
-      body: h('div', null,
+      // Role and permission buttons count as typing, so closing by accident asks first.
+      body: h('div', { onclick: (e) => { if (e.target.closest('.seg-btn, .chip')) e.currentTarget.dispatchEvent(new Event('input', { bubbles: true })); } },
         isNew ? h('div', { class: 'acct-choice' }, h('label', { class: 'check' }, newAcct, ' New account'), h('label', { class: 'check' }, oldAcct, ' Someone who already has an account')) : null,
         h('div', { class: 'grid2' }, field('Username', username, isNew ? 'They sign in with this.' : null)),
         isNew ? newOnly : null,
@@ -130,8 +132,8 @@ export async function render(page) {
       actions: [{ label: 'Cancel' }, { label: isNew ? 'Add person' : 'Save', kind: 'primary', submit: true, onClick: async () => {
         const body = { role, perms, locations: locScope.get(), categories: catScope.get(), own_only: ownOnly.checked,
           hidden: hidChecks.filter(([c]) => c.checked).map(([c]) => c.value) };
-        if (locScope.some.checked && !body.locations.length) { toast('Pick at least one place, or choose All.', 'error'); return false; }
-        if (catScope.some.checked && !body.categories.length) { toast('Pick at least one category, or choose All.', 'error'); return false; }
+        if (locScope.some.checked && !body.locations.length) { fieldError(locScope.some, 'Pick at least one place, or choose All.'); locScope.some.focus(); return false; }
+        if (catScope.some.checked && !body.categories.length) { fieldError(catScope.some, 'Pick at least one category, or choose All.'); catScope.some.focus(); return false; }
         try {
           if (isNew) {
             Object.assign(body, { new: newAcct.checked, username: username.value, name: name.value, password: password.value });
@@ -158,7 +160,13 @@ export function showCredentials(b) {
     h('p', null, 'Send them these details:'),
     h('div', { class: 'creds mono' }, h('div', null, 'Address: ', location.origin), h('div', null, 'Username: ', b.username), h('div', null, 'Password: ', b.password)),
     h('p', { class: 'muted small' }, "They'll be asked to choose their own password the first time.")),
-  actions: [{ label: 'Copy', onClick: () => { navigator.clipboard?.writeText(`Stockroom: ${location.origin}\nUsername: ${b.username}\nPassword: ${b.password}`); toast('Copied.'); return false; } }, { label: 'Done', kind: 'primary', submit: true }] });
+  actions: [{ label: 'Copy', onClick: async () => {
+    try {
+      await navigator.clipboard.writeText(`Stockroom: ${location.origin}\nUsername: ${b.username}\nPassword: ${b.password}`);
+      toast('Copied.');
+    } catch { toast("Your browser didn't allow copying here. Select the details and copy them yourself.", 'error'); }
+    return false;
+  } }, { label: 'Done', kind: 'primary', submit: true }] });
 }
 
 export function setPassword(u) {

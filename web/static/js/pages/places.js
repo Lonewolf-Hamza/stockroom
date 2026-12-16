@@ -39,7 +39,8 @@ export async function renderLocations(page) {
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Sites & locations'), h('p', { class: 'muted' }, 'Sites are offices, branches or warehouses. Inside each you can add departments, rooms or shelves.')),
       manage ? h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, icon('plus'), 'Add site')) : null),
-    sites.length === 0 ? emptyState('pin', 'No sites yet', null) :
+    sites.length === 0 ? emptyState('pin', 'No sites yet', manage ? 'Add the office, branch or warehouse where you keep things.' : null,
+      manage ? h('button', { class: 'btn', onclick: () => edit(null) }, icon('plus'), 'Add site') : null) :
       h('div', { class: 'tiles' }, sites.map((s) => h('div', { class: 'tile' + (s.archived ? ' dim' : '') },
         h('div', { class: 'tile-head' }, h('h3', null, s.name), s.archived ? badge('Not in use', 'gray') : null,
           manage ? h('button', { class: 'icon-btn', 'aria-label': 'Edit ' + s.name, onclick: () => edit(s) }, icon('edit', 16)) : null),
@@ -105,7 +106,8 @@ export async function renderCategories(page) {
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Categories & fields'), h('p', { class: 'muted' }, `Each category is one kind: ${kindLabel('asset')}, ${kindLabel('stock')} or ${kindLabel('consumable')}. Add the details you track for each.`)),
       h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => edit(null) }, icon('plus'), 'Add category'))),
-    categories.length === 0 ? emptyState('tag', 'No categories yet', 'Importing an Excel workbook creates one category per sheet.') :
+    categories.length === 0 ? emptyState('tag', 'No categories yet', 'Importing an Excel workbook creates one category per sheet.',
+      h('button', { class: 'btn', onclick: () => edit(null) }, icon('plus'), 'Add category')) :
       h('div', { class: 'card flush' }, h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', null, 'Category'), h('th', null, 'Kind'), h('th', { class: 'hide-sm' }, 'Extra fields'), h('th', { class: 'num' }, 'Items'), h('th'))),
         h('tbody', null, categories.map((c) => h('tr', null,

@@ -1,6 +1,6 @@
 // "Who has it?": pick an employee or a team member, add a new employee there and then, or type a name.
 // When someone is picked it shows what else they already have.
-import { h, clear, field, toast } from '../ui.js';
+import { h, clear, field, fieldError } from '../ui.js';
 import { api } from '../api.js';
 import { state, P, L, seesHolders } from '../app.js';
 
@@ -103,7 +103,7 @@ export function holderPicker(it, employees, { onChange } = {}) {
     chosen,
     // check: false (and says why) when something's missing.
     check() {
-      if (sel.value === 'new' && !nName.value.trim()) { toast("Enter the new employee's name.", 'error'); nName.focus(); return false; }
+      if (sel.value === 'new' && !nName.value.trim()) { fieldError(nName, "Enter the new employee's name."); nName.focus(); return false; }
       return true;
     },
     value() {

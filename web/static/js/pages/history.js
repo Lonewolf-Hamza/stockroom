@@ -20,12 +20,14 @@ export async function render(page, _p, query) {
 async function stockHistory(page) {
   const f = { type: '', location: '' };
   const tbody = h('tbody');
+  const limitNote = h('p', { class: 'muted small center', hidden: true }, 'Showing the latest 300. Choose a kind or location to see older ones' + (can('data.export') ? ', or export to Excel for all of them.' : '.'));
   async function load() {
     const p = new URLSearchParams({ limit: 300 });
     if (f.type) p.set('type', f.type);
     if (f.location) p.set('location', f.location);
     const { movements } = await api.get(P('/movements?' + p));
     clear(tbody);
+    limitNote.hidden = movements.length < 300;
     if (!movements.length) tbody.append(h('tr', null, h('td', { colspan: 6 }, emptyState('clock', 'No stock changes found', null))));
     movements.forEach((m) => tbody.append(h('tr', null,
       h('td', { class: 'nowrap' }, fmtDate(m.created_at)),
@@ -41,7 +43,7 @@ async function stockHistory(page) {
       on('locations') ? select([['', 'All locations'], ...state.meta.locations.map((l) => [l.id, l.path])], '', { 'aria-label': 'Location', onchange: (e) => { f.location = e.target.value; load(); } }) : null),
     h('div', { class: 'card flush' }, h('table', { class: 'table' },
       h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'Kind'), h('th', null, 'Item'), h('th', { class: 'num' }, 'Qty'), h('th', { class: 'hide-sm' }, 'Who'), h('th', { class: 'hide-md' }, 'Reference / note'))),
-      tbody)));
+      tbody)), limitNote);
   await load();
 }
 
