@@ -1,4 +1,4 @@
-import { h, icon, field, toast, confirmDialog } from '../ui.js';
+import { h, icon, field, samePasswords, toast, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
 import { state, isFull, isAdmin, reloadProject, refreshProjects, bumpLogo, logoEl, go, P, L, KINDS, KIND_HELP } from '../app.js';
 
@@ -83,7 +83,7 @@ function featuresCard(save, p) {
   h('h2', null, 'Features'),
   h('p', { class: 'muted' }, 'Untick what this project doesn\'t use. It disappears from the menu for everyone in the project, you included. Nothing is deleted: tick it again to bring it all back.'),
   boxes.map(({ box, f }) => h('label', { class: 'check feature' }, box, h('span', null, h('span', { class: 'strong' }, f.label), h('span', { class: 'muted small block' }, f.help)))),
-  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save features')));
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn', type: 'submit' }, 'Save features')));
 }
 
 // Kinds of item: the project's own names for assets, stock and accessories.
@@ -103,7 +103,7 @@ function kindsCard(save, p) {
   h('h2', null, 'Kinds of item'),
   h('p', { class: 'muted' }, 'Every category is one of three kinds. Call them what your team calls them.'),
   h('div', { class: 'grid3' }, KINDS.map((k, i) => field(defaultKind(k), inputs[i], KIND_HELP[k]))),
-  h('div', { class: 'form-foot' }, h('button', { class: 'btn primary', type: 'submit' }, 'Save names')));
+  h('div', { class: 'form-foot' }, h('button', { class: 'btn', type: 'submit' }, 'Save names')));
 }
 
 function defaultKind(k) {
@@ -115,10 +115,11 @@ export async function renderAccount(page) {
   const cur = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   const pw = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
   const pw2 = h('input', { type: 'password', required: true, autocomplete: 'new-password' });
+  const match = samePasswords(pw, pw2);
   page.append(h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'My account'), h('p', { class: 'muted' }, state.me.name + ' · ' + state.me.username))));
   page.append(h('form', { class: 'card form', onsubmit: async (e) => {
     e.preventDefault();
-    if (pw.value !== pw2.value) return toast("The two new passwords don't match.", 'error');
+    if (!match()) return;
     try {
       await api.post('/api/me/password', { current: cur.value, new: pw.value });
       e.target.reset();

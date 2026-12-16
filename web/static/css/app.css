@@ -163,6 +163,9 @@ a.stat:hover { border-color: var(--accent); text-decoration: none; }
 .field.inline { display: flex; align-items: center; gap: 10px; }
 .field.inline label { margin: 0; }
 .hint { color: var(--muted); font-size: .82em; margin-top: 4px; }
+.field-error { color: var(--danger); font-size: .86em; font-weight: 560; margin-top: 4px; }
+[aria-invalid="true"] { border-color: var(--danger) !important; }
+.warn-text { color: var(--warn); font-weight: 560; }
 input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea {
   width: 100%; padding: 8px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); min-height: 38px;
 }
@@ -171,6 +174,15 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 input:disabled { background: var(--surface-2); color: var(--muted); }
 .form { max-width: 880px; }
 .form-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+/* On a phone the save button stays at the bottom of the screen, so it's always in reach. */
+.foot-total { display: none; }
+@media (max-width: 860px) {
+  html { scroll-padding: 64px 0 90px; }
+  .card > .form-foot, .card.form > .form-foot { position: sticky; bottom: 0; z-index: 5; margin: 10px -20px -18px; padding: 12px 20px; background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); }
+  .foot-total { display: flex; justify-content: space-between; flex: 1 0 100%; }
+  .form-foot:has(.foot-total) { flex-wrap: wrap; }
+  body:has(.form-foot) #toasts { bottom: 120px; }
+}
 .form-foot.spread { justify-content: space-between; align-items: center; flex-wrap: wrap; }
 fieldset { border: 1px dashed var(--border); border-radius: var(--radius); padding: 10px 16px 0; margin: 4px 0 14px; }
 legend { font-weight: 600; font-size: .92em; padding: 0 6px; }
@@ -221,7 +233,8 @@ h1 .badge { margin-left: 8px; }
 .picker { position: relative; }
 .picker-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow-lg); list-style: none; margin: 0; padding: 4px; z-index: 15; max-height: 320px; overflow-y: auto; }
 .picker-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
-.picker-list li.active, .picker-list li:hover { background: var(--accent-soft); }
+.picker-list li.active, .picker-list li:not(.none):hover { background: var(--accent-soft); }
+.picker-list li.none { cursor: default; }
 .picked-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 8px; }
 .stock-at { margin: -6px 0 12px; min-height: 1.4em; }
 
@@ -297,6 +310,7 @@ h1 .badge { margin-left: 8px; }
 /* ---- Empty, loading ---- */
 .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
 .empty h3 { color: var(--text); margin: 10px 0 4px; }
+.empty .btn { margin-top: 12px; }
 .loading { display: grid; place-items: center; padding: 80px 0; }
 .spin { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -402,6 +416,16 @@ details > summary { cursor: pointer; color: var(--accent); font-size: .9em; marg
 .table.lines input { width: 100%; }
 .line-desc { display: flex; gap: 4px; align-items: center; }
 .w-qty { width: 90px; } .w-price { width: 130px; }
+/* On a phone each line is a small block: the description on its own row, the numbers under it. */
+@media (max-width: 600px) {
+  .table.lines, .table.lines tbody { display: block; }
+  .table.lines thead { display: none; }
+  .table.lines tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) auto; gap: 6px 10px; align-items: end; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .table.lines td { display: block; width: auto; padding: 0; border: 0; }
+  .table.lines td:first-child { grid-column: 1 / -1; }
+  .table.lines td[data-label]::before { content: attr(data-label); display: block; font-family: system-ui, sans-serif; font-size: .82rem; color: var(--muted); margin-bottom: 3px; }
+  .table.lines td.mono { align-self: start; white-space: normal; overflow-wrap: anywhere; }
+}
 .totals { margin-top: 10px; }
 .total-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
 .total-row.grand { font-weight: 700; font-size: 1.1em; border-bottom: 0; padding-top: 8px; }

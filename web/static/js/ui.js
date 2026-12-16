@@ -184,6 +184,28 @@ export function field(label, input, hint) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), input, hint ? h('div', { class: 'hint' }, hint) : null);
 }
 
+// fieldError: say what's wrong right under the field. It goes away as soon as they type. An empty message clears it.
+export function fieldError(input, msg) {
+  const box = input.closest('.field') || input.parentElement;
+  box.querySelector('.field-error')?.remove();
+  input.removeAttribute('aria-invalid');
+  if (!msg) return;
+  box.append(h('div', { class: 'field-error', role: 'alert' }, msg));
+  input.setAttribute('aria-invalid', 'true');
+  input.addEventListener('input', () => fieldError(input, ''), { once: true });
+}
+
+// samePasswords: compares as soon as the second one is filled in. Returns a check to run before saving.
+export function samePasswords(first, second) {
+  const ok = () => {
+    const same = first.value === second.value;
+    fieldError(second, same ? '' : "The two passwords don't match.");
+    return same;
+  };
+  [first, second].forEach((x) => x.addEventListener('change', () => { if (second.value) ok(); }));
+  return () => { if (ok()) return true; second.focus(); return false; };
+}
+
 export function select(options, value, attrs = {}) {
   return h('select', attrs, options.map(([v, l]) => h('option', { value: v, selected: String(v) === String(value ?? '') }, l)));
 }

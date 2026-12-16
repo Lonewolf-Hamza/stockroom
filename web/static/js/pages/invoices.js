@@ -74,6 +74,7 @@ export async function renderForm(page, { id }, query) {
   const discount = h('input', { type: 'number', min: 0, step: 'any', value: inv.discount || '', placeholder: '0' });
   const tax = h('input', { type: 'number', min: 0, max: 100, step: 'any', value: inv.tax_rate || '', placeholder: '0' });
   const totalsBox = h('div', { class: 'totals' });
+  const footTotal = h('div', { class: 'foot-total' });
   const linesBody = h('tbody');
   const lines = [];
 
@@ -82,7 +83,7 @@ export async function renderForm(page, { id }, query) {
     const desc = h('input', { value: l.description, placeholder: 'Description, or pick an item', 'aria-label': 'Description', oninput: () => { line.description = desc.value; } });
     const qty = h('input', { type: 'number', min: 0, step: 'any', value: l.qty, class: 'num', 'aria-label': 'Quantity', oninput: () => { line.qty = Number(qty.value); calc(); } });
     const price = h('input', { type: 'number', min: 0, step: 'any', value: l.unit_price || '', placeholder: '0', class: 'num', 'aria-label': 'Unit price', oninput: () => { line.unit_price = Number(price.value); calc(); } });
-    const amount = h('td', { class: 'num mono' });
+    const amount = h('td', { class: 'num mono', 'data-label': 'Amount' });
     const itemTag = h('div', { class: 'muted small' });
     const setTag = () => { itemTag.textContent = line.item_id ? '↳ stock item' + (l.item_sku || line.sku ? ' ' + (l.item_sku || line.sku) : '') : ''; };
     setTag();
@@ -95,7 +96,7 @@ export async function renderForm(page, { id }, query) {
     }) }, icon('box', 16));
     const tr = h('tr', null,
       h('td', null, h('div', { class: 'line-desc' }, desc, pickBtn), itemTag),
-      h('td', { class: 'w-qty' }, qty), h('td', { class: 'w-price' }, price), amount,
+      h('td', { class: 'w-qty', 'data-label': 'Qty' }, qty), h('td', { class: 'w-price', 'data-label': 'Unit price' }, price), amount,
       h('td', null, h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Remove line', onclick: () => { tr.remove(); lines.splice(lines.indexOf(line), 1); calc(); } }, icon('x', 16))));
     line._amount = amount;
     lines.push(line);
@@ -110,6 +111,7 @@ export async function renderForm(page, { id }, query) {
     clear(totalsBox).append(...[
       row('Subtotal', fmtMoney(sub)), Number(discount.value) ? row('Discount', '−' + fmtMoney(Number(discount.value))) : null,
       Number(tax.value) ? row(`Tax ${tax.value}%`, fmtMoney(t)) : null, row('Total', fmtMoney(taxable + t), 'grand')].filter(Boolean));
+    clear(footTotal).append('Total ', h('b', null, fmtMoney(taxable + t)));
   }
   [discount, tax].forEach((x) => x.addEventListener('input', calc));
   (inv.lines.length ? inv.lines : [undefined]).forEach((l) => addLine(l));
@@ -148,7 +150,7 @@ export async function renderForm(page, { id }, query) {
       h('div', { class: 'notice info' }, icon('inbox'), h('span', null, inv.kind === 'sale'
         ? 'Saving keeps it as a draft. Stock only leaves when you issue the invoice.'
         : 'Saving keeps it as a draft. Stock is only added when you record the bill.')),
-      h('div', { class: 'form-foot' },
+      h('div', { class: 'form-foot' }, footTotal,
         h('a', { class: 'btn ghost', href: editing ? L(`/invoices/${id}`) : L('/invoices?kind=' + inv.kind), 'data-link': true }, 'Cancel'),
         h('button', { class: 'btn', type: 'submit' }, 'Save draft'),
         h('button', { class: 'btn primary', type: 'button', onclick: () => save(true) }, inv.kind === 'sale' ? 'Save & issue' : 'Save & record'))));

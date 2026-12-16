@@ -34,7 +34,7 @@ export async function render(page, params, query) {
   const qty = h('input', { type: 'number', min: 0, step: 'any', inputmode: 'decimal', required: true, placeholder: '0' });
   const ref = h('input', { placeholder: mode.key === 'receive' ? 'Invoice / PO number' : mode.key === 'issue' ? 'Order / customer' : '' });
   const note = h('input', { placeholder: 'Optional' });
-  const stockInfo = h('div', { class: 'stock-at muted small' });
+  const stockInfo = h('div', { class: 'stock-at muted small', 'aria-live': 'polite' });
   const btn = h('button', { class: 'btn primary', type: 'submit', disabled: true }, mode.btn);
   const fromField = field('From', from);
   const qtyField = field(mode.key === 'count' ? 'Quantity counted' : 'Quantity', qty);
@@ -47,13 +47,31 @@ export async function render(page, params, query) {
     if (!places) {
       stockInfo.append('In stock now: ', h('b', null, `${fmtQty(item.item.qty)} ${item.item.unit}`));
       if (mode.key === 'count') qty.placeholder = String(item.item.qty);
+      after(item.item.qty);
       return;
     }
     const where = mode.key === 'transfer' ? from.value : loc.value;
     const locName = locs.find((l) => String(l.id) === String(where))?.path;
     stockInfo.append(`Now at ${locName}: `, h('b', null, `${fmtQty(qtyAt(where))} ${item.item.unit}`));
     if (mode.key === 'count') qty.placeholder = String(qtyAt(where));
+    if (mode.key === 'transfer' && from.value === to.value) warn('From and To are the same place.');
+    else after(qtyAt(where));
   }
+  const warn = (msg) => stockInfo.append(h('div', { class: 'warn-text' }, msg));
+  // What the stock will be once this is saved. Only a preview: the server still decides.
+  function after(now) {
+    if (qty.value === '') return;
+    const n = Number(qty.value), unit = item.item.unit;
+    if (mode.key === 'count') {
+      const diff = n - now;
+      stockInfo.append(' · Difference: ', h('b', null, `${diff > 0 ? '+' : ''}${fmtQty(diff)} ${unit}`));
+      return;
+    }
+    const left = mode.key === 'receive' ? now + n : now - n;
+    stockInfo.append(' · After this: ', h('b', null, `${fmtQty(left)} ${unit}`));
+    if (mode.key !== 'receive' && left < -1e-9) warn(state.project.allow_negative ? 'This takes the stock below zero.' : `That's more than the ${fmtQty(now)} ${unit} there.`);
+  }
+  qty.addEventListener('input', updateInfo);
   [loc, from, to].forEach((s) => s.addEventListener('change', () => { localStorage.setItem('stockroom.loc', s === to ? from.value : s.value); updateInfo(); }));
 
   function setItem(r) {
@@ -116,33 +134,39 @@ export async function render(page, params, query) {
   else setTimeout(() => picker.focus(), 50);
 }
 
+let pickers = 0;
+
 // itemPicker: type to search, or scan a barcode (scanners type the code and press Enter).
 export function itemPicker(onPick) {
-  const input = h('input', { type: 'search', placeholder: 'Search by name, code or serial, or scan a barcode', autocomplete: 'off', 'aria-label': 'Find item' });
-  const list = h('ul', { class: 'picker-list', role: 'listbox', hidden: true });
-  let results = [], active = 0, seq = 0;
+  const input = h('input', { type: 'search', placeholder: 'Search by name, code or serial, or scan a barcode', autocomplete: 'off', 'aria-label': 'Find item', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false' });
+  const list = h('ul', { class: 'picker-list', role: 'listbox', id: 'picker-' + ++pickers, hidden: true });
+  input.setAttribute('aria-controls', list.id);
+  let results = [], active = 0, seq = 0, none = '';
 
   function draw() {
     clear(list);
-    list.hidden = results.length === 0;
+    list.hidden = results.length === 0 && !none;
+    input.setAttribute('aria-expanded', String(results.length > 0));
+    if (results.length) input.setAttribute('aria-activedescendant', `${list.id}-${active}`); else input.removeAttribute('aria-activedescendant');
+    if (none) list.append(h('li', { class: 'none muted', role: 'status' }, `Nothing matches "${none}". Try part of the name or code.`));
     results.forEach((it, i) => list.appendChild(h('li', {
-      class: i === active ? 'active' : '', role: 'option',
+      class: i === active ? 'active' : '', role: 'option', id: `${list.id}-${i}`, 'aria-selected': String(i === active),
       onmousedown: (e) => { e.preventDefault(); pick(it.id); },
     }, h('span', null, it.name, it.sku ? h('span', { class: 'muted mono small' }, '  ' + it.sku) : null), h('span', { class: 'muted small' }, it.is_asset ? (it.serial || it.location || '') : `${fmtQty(it.qty)} ${it.unit}`))));
   }
-  function pick(id) { results = []; draw(); input.value = ''; onPick(id); }
+  function pick(id) { results = []; none = ''; draw(); input.value = ''; onPick(id); }
   const search = debounce(async () => {
     const q = input.value.trim();
     const my = ++seq;
-    if (!q) { results = []; draw(); return; }
-    const r = await api.get(P('/items?limit=8&q=' + encodeURIComponent(q))).catch(() => ({ items: [] }));
+    if (!q) { results = []; none = ''; draw(); return; }
+    const r = await api.get(P('/items?limit=8&q=' + encodeURIComponent(q))).catch(() => null);
     if (my !== seq) return;
-    results = r.items; active = 0; draw();
+    results = r ? r.items : []; none = r && !r.items.length ? q : ''; active = 0; draw();
   }, 150);
 
   input.addEventListener('input', search);
   input.addEventListener('blur', () => setTimeout(() => { list.hidden = true; }, 150));
-  input.addEventListener('focus', () => { if (results.length) list.hidden = false; });
+  input.addEventListener('focus', () => { if (results.length || none) list.hidden = false; });
   input.addEventListener('keydown', async (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, results.length - 1); draw(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); draw(); }

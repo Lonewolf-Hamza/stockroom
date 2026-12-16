@@ -53,7 +53,8 @@ export async function renderList(page, _params, query) {
     const filtered = Object.entries(f).some(([k, v]) => v && k !== 'archived');
     if (r.total === 0) tbody.appendChild(h('tr', null, h('td', { colspan: 9 }, emptyState('box',
       filtered ? 'Nothing matches' : f.archived ? 'No deleted items' : state.ownOnly ? 'Nothing is assigned to you' : 'No items yet',
-      f.q ? 'Try a different search, or clear the filters.' : null))));
+      f.q ? 'Try part of the name or code, or clear the search and filters.' : null,
+      filtered ? h('a', { class: 'btn', href: L('/items'), 'data-link': true }, 'Clear search and filters') : null))));
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(f)) if (v) qs.set(k, v === true ? '1' : v);
     if ((f.employee || f.user) && query.get('name')) qs.set('name', query.get('name'));
@@ -210,7 +211,7 @@ function stockCard(it, r) {
     ['receive', 'in', 'Receive', 'stock.receive'], ['issue', 'out', used ? 'Use' : 'Take out', 'stock.issue'],
     on('locations') ? ['transfer', 'arrows', 'Move', 'stock.transfer'] : null, ['count', 'count', 'Count', 'stock.adjust'],
   ].filter((b) => b && level(b[3]) !== 'none' && !it.archived)
-    .map(([mode, ic, label]) => h('a', { class: 'btn', href: L(`/stock/${mode}?item=${it.id}`), 'data-link': true }, icon(ic), label));
+    .map(([mode, ic, label], i, all) => h('a', { class: 'btn' + (mode === (all.some((b) => b[0] === 'issue') ? 'issue' : all[0][0]) ? ' primary' : ''), href: L(`/stock/${mode}?item=${it.id}`), 'data-link': true }, icon(ic), label));
   return h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('h2', null, 'In stock'), h('div', { class: 'big-qty' + (it.qty <= 0 ? ' out' : it.low ? ' low' : '') }, fmtQty(it.qty), h('span', null, ' ' + it.unit))),
     it.low ? h('div', { class: 'notice warn' }, icon('alert'), h('span', null, `At or below the reorder level (${fmtQty(it.reorder_level)}). Time to order more.`)) : null,
@@ -223,7 +224,7 @@ function stockCard(it, r) {
 function assetCard(it, r, reload) {
   const btns = [];
   if (!it.archived) {
-    if (level('assets.assign') !== 'none') btns.push(h('button', { class: 'btn', onclick: () => assignDialog(it, reload) }, icon('users'), 'Assign / status'));
+    if (level('assets.assign') !== 'none') btns.push(h('button', { class: 'btn primary', onclick: () => assignDialog(it, reload) }, icon('users'), 'Assign / status'));
     if (on('locations') && level('stock.transfer') !== 'none') btns.push(h('a', { class: 'btn', href: L(`/stock/transfer?item=${it.id}`), 'data-link': true }, icon('arrows'), 'Move'));
   }
   return h('section', { class: 'card' },
@@ -311,9 +312,10 @@ export async function renderForm(page, { id }, query) {
   const openQty = num(0);
   const openLoc = select(state.meta.locations.map((l) => [l.id, l.path]), state.meta.locations[0]?.id);
 
+  const stockCost = field('Cost', cost, 'What you pay per unit'), assetCost = field('Cost', cost);
   const stockPart = h('div', null,
     h('div', { class: 'grid3' }, field('Code / SKU', sku), field('Barcode', barcode, null), field('Unit', unit, 'How you count it: pcs, box, kg…')), unitList,
-    h('div', { class: 'grid3' }, hides('price') ? h('div') : field('Selling price', price), hides('cost') ? h('div') : field('Cost', cost, 'What you pay per unit'),
+    h('div', { class: 'grid3' }, hides('price') ? h('div') : field('Selling price', price), hides('cost') ? h('div') : stockCost,
       field('Reorder level', reorder, 'Warn me when stock gets this low.')));
   const assetPart = h('div', null,
     h('div', { class: 'grid3' }, field('Asset ID', sku), field('Brand', brand), field('Model', model)),
@@ -321,10 +323,11 @@ export async function renderForm(page, { id }, query) {
     field('Fault (if any)', fault),
     holder?.el,
     h('div', { class: 'grid3' }, hides('purchase') ? h('div') : field('Purchase date', purchase), hides('purchase') ? h('div') : field('Warranty until', warrantyIn),
-      hides('cost') ? h('div') : field('Cost', cost)));
+      hides('cost') ? h('div') : assetCost));
   const places = on('locations');
+  const openLocField = field('At location', openLoc);
   const openPart = h('fieldset', null, h('legend', null, 'Opening stock (optional)'),
-    h('div', { class: 'grid3' }, field('Quantity you have now', openQty), places ? field('At location', openLoc) : null));
+    h('div', { class: 'grid3' }, field('Quantity you have now', openQty), places ? openLocField : null));
   const assetLocPart = field('Where is it?', openLoc);
   const nameHint = h('div', { class: 'hint' });
   const kindHint = h('div', { class: 'hint' });
@@ -337,8 +340,10 @@ export async function renderForm(page, { id }, query) {
     stockPart.hidden = a; assetPart.hidden = !a;
     openPart.hidden = editing || a || !state.meta.locations.length;
     assetLocPart.hidden = editing || !a || !state.meta.locations.length || !places;
-    // Asset ID and code share an input; move it into the visible part.
+    // Asset ID and code share an input, and so do the two costs and the two places: move each one into the visible part.
     (a ? assetPart.querySelector('.grid3') : stockPart.querySelector('.grid3')).firstChild.append(sku);
+    if (!hides('cost')) (a ? assetCost : stockCost).querySelector('label').after(cost);
+    if (places) (a ? assetLocPart : openLocField).querySelector('label').after(openLoc);
     nameHint.textContent = a ? 'Optional: leave empty to use brand and model.' : '';
     name.required = !a;
   }
