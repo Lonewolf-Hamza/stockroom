@@ -61,7 +61,7 @@ jobs:
         db: ['mysql:8.0', 'mysql:8.4', 'mariadb:10.6', 'mariadb:11.4']
     services:
       db:
-        image: ${{ matrix.db }}
+        image: public.ecr.aws/docker/library/${{ matrix.db }}
         env:
           MYSQL_ROOT_PASSWORD: test
           MARIADB_ROOT_PASSWORD: test
