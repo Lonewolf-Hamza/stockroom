@@ -36,7 +36,7 @@ export async function render(page, _p, query) {
 
   function card(r) {
     const [label, kind] = STATUS[r.status] || [r.status, 'gray'];
-    const act = async (verb) => {
+    const act = async (verb, el) => {
       let note = '';
       if (verb === 'reject') {
         note = await promptDialog('Reject this request?', 'Reason (optional, shown to ' + r.user_name + ')', { ok: 'Reject' });
@@ -45,16 +45,17 @@ export async function render(page, _p, query) {
       try {
         await api.post(P(`/requests/${r.id}/${verb}`), { note });
         toast(verb === 'approve' ? 'Approved. The change has been made.' : verb === 'reject' ? 'Rejected.' : 'Request cancelled.');
+        el?.classList.add('leaving'); // fades while the list reloads
         await refreshMeta();
         await load();
-      } catch (e) { toast(e.message, 'error'); }
+      } catch (e) { el?.classList.remove('leaving'); toast(e.message, 'error'); }
     };
     // One answer per request: the other button waits too.
     let busy = false;
-    const actOnce = (verb) => once(async () => {
+    const actOnce = (verb) => once(async (e) => {
       if (busy) return;
       busy = true;
-      try { await act(verb); } finally { busy = false; }
+      try { await act(verb, e.currentTarget.closest('.request')); } finally { busy = false; }
     });
     return h('div', { class: 'card request' },
       h('div', { class: 'request-main' },

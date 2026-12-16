@@ -143,7 +143,7 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
     if (closed) return;
     closed = true;
     const top = onTop();
-    overlay.remove();
+    leave(overlay);
     document.removeEventListener('keydown', onKey);
     if (top) prev?.focus?.();
     onClose?.(v);
@@ -190,6 +190,14 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
   document.addEventListener('keydown', onKey);
   setTimeout(() => (form.querySelector('[autofocus], input, select, textarea, .btn.primary') || form).focus(), 30);
   return { close, el: form };
+}
+
+// leave: a closing dialog fades out. It stops counting as a dialog at once, so nothing waits for it.
+function leave(overlay) {
+  overlay.className = 'overlay-out';
+  overlay.inert = true;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) overlay.remove();
+  else setTimeout(() => overlay.remove(), 110);
 }
 
 export function confirmDialog(title, message, { ok = 'OK', danger = false } = {}) {

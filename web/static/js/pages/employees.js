@@ -21,7 +21,7 @@ export async function render(page, _p, query, place) {
     if (!list.length) tbody.append(h('tr', null, h('td', { colspan: 6 }, emptyState('badge', q ? 'Nobody matches' : showGone ? 'No removed employees' : 'No employees yet',
       q ? 'Try a different search.' : showGone ? null : 'Add them here, or while giving someone a laptop or phone (Assign on the asset\'s page).',
       !q && !showGone && manage ? h('button', { class: 'btn', onclick: () => edit(null) }, icon('plus'), 'Add employee') : null))));
-    list.forEach((e) => tbody.append(h('tr', { class: 'clickable', onclick: (ev) => { if (!ev.target.closest('a,button')) see(e); } },
+    list.forEach((e) => tbody.append(h('tr', { class: 'clickable', onclick: (ev) => { if (!ev.target.closest('a,button')) see(e, ev.currentTarget); } },
       h('td', null, h('div', { class: 'strong' }, e.name), e.code ? h('div', { class: 'muted small mono' }, e.code) : null),
       h('td', { class: 'hide-sm' }, e.department || h('span', { class: 'muted' }, '–')),
       h('td', { class: 'hide-md small' }, e.phone || h('span', { class: 'muted' }, '–')),
@@ -31,8 +31,15 @@ export async function render(page, _p, query, place) {
   };
   search.addEventListener('input', debounce(draw, 100));
 
-  async function see(e) {
-    const r = await api.get(P(`/items?kind=asset&limit=200&employee=${e.id}`));
+  let opening = false;
+  async function see(e, row) {
+    if (opening) return;
+    opening = true;
+    row?.classList.add('opening'); // shows the tap worked while their equipment loads
+    let r;
+    try { r = await api.get(P(`/items?kind=asset&limit=200&employee=${e.id}`)); }
+    catch (ex) { toast(ex.message, 'error'); return; }
+    finally { opening = false; row?.classList.remove('opening'); }
     const m = modal({ title: e.name, wide: true,
       body: h('div', null,
         h('dl', { class: 'details' },

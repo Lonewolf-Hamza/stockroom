@@ -216,7 +216,12 @@ export function ticketBadge(s) {
   return badge(l, k);
 }
 
+// Quantities already seen, so a changed one can light up briefly.
+const seenQty = new Map();
+
 function stockCard(it, r) {
+  const changed = seenQty.has(it.id) && seenQty.get(it.id) !== it.qty;
+  seenQty.set(it.id, it.qty);
   const used = it.kind === 'consumable';
   const stockBtns = [
     ['receive', 'in', 'Receive', 'stock.receive'], ['issue', 'out', used ? 'Use' : 'Take out', 'stock.issue'],
@@ -224,7 +229,7 @@ function stockCard(it, r) {
   ].filter((b) => b && level(b[3]) !== 'none' && !it.archived)
     .map(([mode, ic, label], i, all) => h('a', { class: 'btn' + (mode === (all.some((b) => b[0] === 'issue') ? 'issue' : all[0][0]) ? ' primary' : ''), href: L(`/stock/${mode}?item=${it.id}`), 'data-link': true }, icon(ic), label));
   return h('section', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h2', null, 'In stock'), h('div', { class: 'big-qty' + (it.qty <= 0 ? ' out' : it.low ? ' low' : '') }, fmtQty(it.qty), h('span', null, ' ' + it.unit))),
+    h('div', { class: 'card-head' }, h('h2', null, 'In stock'), h('div', { class: 'big-qty' + (it.qty <= 0 ? ' out' : it.low ? ' low' : '') + (changed ? ' changed' : '') }, fmtQty(it.qty), h('span', null, ' ' + it.unit))),
     it.low ? h('div', { class: 'notice warn' }, icon('alert'), h('span', null, `At or below the reorder level (${fmtQty(it.reorder_level)}). Time to order more.`)) : null,
     !on('locations') ? (r.stock.length ? null : h('p', { class: 'muted pad' }, 'None in stock.')) :
     r.stock.length ? h('table', { class: 'table' }, h('tbody', null, r.stock.map((s) => h('tr', null, h('td', null, s.location), h('td', { class: 'num mono' }, fmtQty(s.qty)))))) :
