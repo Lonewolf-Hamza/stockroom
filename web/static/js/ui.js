@@ -188,15 +188,17 @@ export function modal({ title, body, actions = [], wide = false, onClose }) {
   );
   const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) { e.preventDefault(); dismiss(); } } }, form);
   document.body.appendChild(overlay);
-  open.add(close);
+  open.set(close, () => typed);
   document.addEventListener('keydown', onKey);
   setTimeout(() => (form.querySelector('[autofocus], input, select, textarea, .btn.primary') || form).focus(), 30);
   return { close, el: form };
 }
 
 // closeDialogs: the page under them is going away (the Back button), so they go too.
-const open = new Set();
-export function closeDialogs() { [...open].reverse().forEach((close) => close(null)); }
+const open = new Map();
+export function closeDialogs() { [...open.keys()].reverse().forEach((close) => close(null)); }
+// unsavedDialog: whether an open dialog has something typed in it.
+export function unsavedDialog() { return [...open.values()].some((typed) => typed()); }
 
 // leave: a closing dialog fades out. It stops counting as a dialog at once, so nothing waits for it.
 function leave(overlay) {
@@ -234,7 +236,7 @@ export function field(label, input, hint) {
 
 // fieldError: say what's wrong right under the field. It goes away as soon as they type. An empty message clears it.
 export function fieldError(input, msg) {
-  const box = input.closest('.field') || input.parentElement;
+  const box = input.closest('.field, .scope') || input.parentElement;
   box.querySelector('.field-error')?.remove();
   input.removeAttribute('aria-invalid');
   if (!msg) return;

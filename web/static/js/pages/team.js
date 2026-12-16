@@ -1,5 +1,5 @@
 // Team & access for one project. The project manager and the Admin decide who can do and see what.
-import { h, clear, icon, field, toast, modal, timeAgo, badge, confirmDialog } from '../ui.js';
+import { h, clear, icon, field, toast, modal, fieldError, timeAgo, badge, confirmDialog } from '../ui.js';
 import { api } from '../api.js';
 import { state, isFull, isAdmin, P, on } from '../app.js';
 
@@ -94,7 +94,7 @@ export async function render(page) {
       const cs = checks(items, chosen);
       const box = h('div', { class: 'loc-checks', hidden: !some.checked }, cs.map((x) => x[1]));
       [all, some].forEach((r) => r.addEventListener('change', () => { box.hidden = !some.checked; }));
-      return { el: h('div', null, h('label', { class: 'check' }, all, ` All ${label}`), h('label', { class: 'check' }, some, ' Only these:'), box),
+      return { el: h('div', { class: 'scope', onchange: () => fieldError(some, '') }, h('label', { class: 'check' }, all, ` All ${label}`), h('label', { class: 'check' }, some, ' Only these:'), box),
         get: () => (some.checked ? cs.filter(([c]) => c.checked).map(([c]) => Number(c.value)) : []), some };
     };
     const locScope = scope('sites and departments', locs, m?.locations || []);
@@ -116,7 +116,8 @@ export async function render(page) {
 
     const active = h('input', { type: 'checkbox', checked: m ? m.active : true });
     modal({ title: isNew ? 'Add a person to ' + state.project.name : `${m.name}`, wide: true,
-      body: h('div', null,
+      // Role and permission buttons count as typing, so closing by accident asks first.
+      body: h('div', { onclick: (e) => { if (e.target.closest('.seg-btn, .chip')) e.currentTarget.dispatchEvent(new Event('input', { bubbles: true })); } },
         isNew ? h('div', { class: 'acct-choice' }, h('label', { class: 'check' }, newAcct, ' New account'), h('label', { class: 'check' }, oldAcct, ' Someone who already has an account')) : null,
         h('div', { class: 'grid2' }, field('Username', username, isNew ? 'They sign in with this.' : null)),
         isNew ? newOnly : null,
@@ -131,8 +132,8 @@ export async function render(page) {
       actions: [{ label: 'Cancel' }, { label: isNew ? 'Add person' : 'Save', kind: 'primary', submit: true, onClick: async () => {
         const body = { role, perms, locations: locScope.get(), categories: catScope.get(), own_only: ownOnly.checked,
           hidden: hidChecks.filter(([c]) => c.checked).map(([c]) => c.value) };
-        if (locScope.some.checked && !body.locations.length) { toast('Pick at least one place, or choose All.', 'error'); return false; }
-        if (catScope.some.checked && !body.categories.length) { toast('Pick at least one category, or choose All.', 'error'); return false; }
+        if (locScope.some.checked && !body.locations.length) { fieldError(locScope.some, 'Pick at least one place, or choose All.'); locScope.some.focus(); return false; }
+        if (catScope.some.checked && !body.categories.length) { fieldError(catScope.some, 'Pick at least one category, or choose All.'); catScope.some.focus(); return false; }
         try {
           if (isNew) {
             Object.assign(body, { new: newAcct.checked, username: username.value, name: name.value, password: password.value });

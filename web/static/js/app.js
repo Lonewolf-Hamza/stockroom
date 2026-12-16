@@ -1,4 +1,4 @@
-import { h, clear, icon, setCurrency, spinner, toast, closeDialogs } from './ui.js';
+import { h, clear, icon, setCurrency, spinner, toast, closeDialogs, unsavedDialog, confirmDialog } from './ui.js';
 import { api, setUnauthorizedHandler } from './api.js';
 import * as auth from './pages/auth.js';
 import * as dashboard from './pages/dashboard.js';
@@ -128,10 +128,11 @@ export function go(path, { replace = false } = {}) {
 // Where they were on each page they left, so Back returns to the same spot in a long list.
 const places_ = new Map();
 
-let main, shellFor, renderSeq = 0;
+let main, shellFor, renderSeq = 0, shown;
 
 // place: set when coming back with the Back button.
 async function route(place) {
+  shown = location.href;
   const path = location.pathname.replace(/\/+$/, '') || '/';
   const query = new URLSearchParams(location.search);
   if (path === '/android') { main = null; return phone.renderLanding(document.getElementById('app')); }
@@ -374,7 +375,22 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   go(a.getAttribute('href'));
 });
-window.addEventListener('popstate', () => { closeDialogs(); route(places_.get(location.href)); });
+let asking = false;
+window.addEventListener('popstate', async () => {
+  // Back with something typed in a dialog: stay on the page and ask first.
+  if (asking || unsavedDialog()) {
+    history_.pushState(null, '', shown);
+    if (asking) return;
+    asking = true;
+    const discard = await confirmDialog('Discard what you typed?', "It hasn't been saved.", { ok: 'Discard', danger: true });
+    asking = false;
+    if (!discard) return;
+    closeDialogs();
+    return history_.back();
+  }
+  closeDialogs();
+  route(places_.get(location.href));
+});
 setUnauthorizedHandler(() => {
   if (state.me) { state.me = null; main = null; toast('Your session ended. Please sign in again.', 'error'); go('/login', { replace: true }); }
 });

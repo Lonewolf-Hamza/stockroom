@@ -4,8 +4,10 @@ Branch: `ux-pass-20261217`. This is the audit as written before the work; line n
 
 **Status:** done in commits `be9c5eb` (forms), `85a6000` (quick wins) and `c5b6998` (motion), except:
 
-- Not done: 1.4 (dashboard main button), 1.12 (text beside the sign-out and phone icons), 1.13 ("Reported by" prefill), 1.14 (recent items), 2.18 (unsaved settings edits), and everything under "Suggest skipping".
-- Partly done: 1.11 (less common form errors are still pop-up messages) and 2.14 (the Faults page's empty list has no button).
+- Not done: 1.4 (dashboard main button), 1.12 (text beside the sign-out and phone icons), 1.14 (recent items), and everything under "Suggest skipping".
+- Partly done: 1.11 (errors that come back from the server are still pop-up messages).
+
+A last round after those three did 1.13, 2.14 and 2.18, and made the Back button ask before dropping what was typed in a dialog.
 
 All paths are under `web/static/`.
 
